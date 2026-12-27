@@ -38,6 +38,8 @@ jobs:
           node-version: '24'
       - name: The router's page (fails above 64 KB gzipped, and on texts that differ between languages)
         run: python3 tools/build_web.py --strict --out "$RUNNER_TEMP/web"
+      - name: How it tells of a new version, in Chrome
+        run: node test/web/page.mjs
       - name: The website, without the installer
         run: python3 tools/build_site.py --no-installer --quick --out "$RUNNER_TEMP/site"
       - name: The website and its demo in Chrome

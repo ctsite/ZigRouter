@@ -80,7 +80,7 @@ static Phase phase = Phase::Waiting;
 static uint32_t phase_at = 0, heard_at = 0;
 // The next check nobody asked for. It may stay due for weeks, with no Wi-Fi or
 // the serial bridge on; millis() would then take it for one still to come.
-static uint64_t auto_at = MINUTE_US;
+static uint64_t auto_at = 0;  // 0: not chosen since the start
 static bool by_hand = false, clock_asked = false;
 static const char *error = "";
 static bool failed_install = false;  // the next check of its own leaves that error on the page
@@ -325,6 +325,13 @@ static bool in_use() { return web_restarting() || zigbee_busy() || names_busy() 
 void ota_loop() {
   uint32_t now = millis();
   if (state == State::Idle) {
+    if (!auto_at) {
+      // 5 to 15 minutes after the start, by chance: when the power returns, not
+      // all routers of a home connect at once, nor while the network settles.
+      uint32_t wait = 5 * 60 + secureRandom(10 * 60);
+      auto_at = micros64() + wait * 1000000ULL;
+      zlog("ota", "first check for updates in %u s", (unsigned)wait);
+    }
     if (micros64() < auto_at || !wifi_connected() || in_use()) return;
     by_hand = false;
     enter(State::Checking);

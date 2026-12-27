@@ -12,13 +12,14 @@ Names come from any address but those ending in .1 (nobody there), .2 (locked,
 password "secret"), .3 (no Tasmota), .4 (no Zigbee) and .5 (another network's).
 --update offers a newer version; with --fail its download breaks off, and
 --fail alone makes the check for updates fail, --limited has the server refuse
-it. --beta starts it on the Beta channel, where it finds 0.4.0-beta.1. --hotspot starts it unset, behind
-its hotspot: "Home" takes any password but "wrongpass", and joining the other
-networks fails, each in its own way. --own runs a version somebody built, which
-is offered the official one. A file for it is judged as the device would, by the
-signature tools/sign.py makes, unless --fail refuses all of them. --silent is a coordinator that confirms
-nothing, --alone a router that hears no device of its network, --client a
-computer on the serial bridge.
+it. --auto SECONDS has it check by itself that long after the start. --beta
+starts it on the Beta channel, where it finds 0.4.0-beta.1. --hotspot starts it
+unset, behind its hotspot: "Home" takes any password but "wrongpass", and
+joining the other networks fails, each in its own way. --own runs a version
+somebody built, which is offered the official one. A file for it is judged as
+the device would, by the signature tools/sign.py makes, unless --fail refuses
+all of them. --silent is a coordinator that confirms nothing, --alone a router
+that hears no device of its network, --client a computer on the serial bridge.
 """
 import argparse
 import json
@@ -48,6 +49,7 @@ class Device:
         self.map_at = self.search_at = self.scan_at = self.gone = 0
         self.wifi = {"connected": not a.hotspot, "ssid": "" if a.hotspot else "Home", "error": "", "via": "hotspot" if a.hotspot else "home"}
         self.version, self.up, self.up_at, self.up_err, self.offer, self.checked = "0.2.0", "idle", 0, "", False, 0
+        self.by_hand, self.auto = True, time.time() + a.auto if a.auto else 0
         self.mesh(a.nodes)
         self.names = {"rev": 0, "host": ""}
         self.kept, self.asking = [], None
@@ -144,10 +146,12 @@ class Device:
 
     def update(self):
         t, newest = time.time() - self.up_at, "0.4.0-beta.1" if self.channel == "beta" else "0.3.0"
+        if self.auto and self.up == "idle" and time.time() > self.auto:
+            self.up, self.up_at, self.by_hand, self.auto, t = "checking", time.time(), False, 0, 0
         if self.up == "checking" and t > 1.5:
             self.up, self.offer, self.checked = "idle", self.own or self.a.update and self.version == "0.2.0" or self.channel == "beta" and "beta" not in self.version, time.time()
             if self.a.fail and not self.a.update:
-                self.up_err, self.checked = "no_connection", 0
+                self.up_err, self.checked = "no_connection" if self.by_hand else "", 0
             elif self.a.limited:
                 self.up_err, self.offer, self.checked = "too_many", False, 0
         if self.up == "downloading" and self.a.fail and t > 3:
@@ -263,7 +267,7 @@ class Device:
                     self.ok, self.last = self.ok + 1, time.time()
             self.go(state, 2, done)
         elif path == "/api/update":
-            self.up, self.up_at, self.up_err = "checking" if act == "check" else "downloading", time.time(), ""
+            self.up, self.up_at, self.up_err, self.by_hand = "checking" if act == "check" else "downloading", time.time(), "", True
         elif path == "/api/names" and act == "forget":
             self.names, self.kept = {"rev": self.names["rev"] + 1, "host": ""}, []
         elif path == "/api/names":
@@ -353,6 +357,7 @@ if __name__ == "__main__":
     p.add_argument("--fail", action="store_true")
     p.add_argument("--closed", action="store_true")
     p.add_argument("--update", action="store_true")
+    p.add_argument("--auto", type=float, default=0)
     for flag in ("--hotspot", "--silent", "--alone", "--client", "--own", "--limited", "--beta"):
         p.add_argument(flag, action="store_true")
     DEV = Device(p.parse_args())

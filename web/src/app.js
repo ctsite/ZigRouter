@@ -475,9 +475,20 @@ function joiningScreen() {
 
 function mainScreen() {
   const body = tab === 'zigbee' ? zigbeeTab() : tab === 'settings' ? settingsTab() : tab === 'logs' ? logsTab() : statusTab();
+  return topBar() + '<div class="main tabbed">' + body + '</div>' + tabBar();
+}
+// The version this router is offered, if that is news: somebody's own build
+// may always go back to the official one, which is not.
+function news() { const u = S.update; return u.version && !u.back && /^(idle|checking)$/.test(u.state) ? u.version : ''; }
+// Every page has the tabs but those one finishes or leaves, so a dot on
+// Settings, where the firmware is, shows a new version on all of them.
+function tabBar() {
   const tabs = [['status', 'status', 't.status'], ['zigbee', 'mesh', 't.zigbee'], ['logs', 'list', 't.logs'], ['settings', 'tune', 't.settings']];
-  return topBar() + '<div class="main tabbed">' + body + '</div><nav class="tabs">' + tabs.map(x =>
-    '<button data-a="tab" data-v="' + x[0] + '"' + (tab === x[0] ? ' aria-current="page"' : '') + '>' + ic(x[1], 24) + T(x[2]) + '</button>').join('') + '</nav>';
+  return '<nav class="tabs">' + tabs.map(x => {
+    const dot = x[0] === 'settings' && news();
+    return '<button data-a="tab" data-v="' + x[0] + '"' + (tab === x[0] ? ' aria-current="page"' : '') + (dot ? ' aria-label="' + T('t.new', { tab: t(x[2]) }) + '"' : '') + '>' +
+      '<span class="ni">' + ic(x[1], 24) + (dot ? '<i class="nd"></i>' : '') + '</span>' + T(x[2]) + '</button>';
+  }).join('') + '</nav>';
 }
 
 function devName() { return S.wifi.hostname; }
@@ -537,7 +548,7 @@ function parentRow() {
 function statusTab() {
   const w = S.wifi, z = S.zigbee, h = z.next_hop, on = z.state === 'online', now = zbNow(), quiet = unheard(), relays = on && !alone() && !S.efr32.bridge.on && S.efr32.mode === 'running' && !now[3];
   return h1(T('t.status'), true) + lost() + (notice ? alertBox(notice.cls, notice.text) : '') +
-    (S.update.version && S.update.state === 'idle' ? '<div class="card"><button class="r go" data-a="tab" data-v="settings"><span class="tile">' + ic('download', 22) + '</span><span class="tx"><span class="t1">' + T('ota.new', { v: S.update.version }) + '</span></span>' + ic('chev', 18, 'chev') + '</button></div>' : '') +
+    (news() ? '<div class="card"><button class="r go" data-a="offer"><span class="tile">' + ic('download', 22) + '</span><span class="tx"><span class="t1">' + T('ota.new', { v: news() }) + '</span></span>' + ic('chev', 18, 'chev') + '</button></div>' : '') +
     (quiet ? alertBox('w', quiet, alone() ? pill('gozigbee', 'Zigbee') : pill('testlink', T('zb.test'))) : '') +
     '<div class="card"><div class="r"><span class="ct' + (relays ? ' on' : '') + '">' + ic('router', 30) + '</span><span class="tx"><span class="t1">' + esc(devName()) + '</span><span class="t2' + (now[2] ? ' ' + now[2] : '') + '" role="status">' + (now[3] ? '<i class="dot"></i>' : '') + esc(now[0]) + '</span></span></div>' +
     (relays ? parentRow() + (h && h.lqi ? row(T('k.parent_signal'), bars(map3d.tier(h.lqi)) + esc(lqiWord(h.lqi)), map3d.tier(h.lqi) === 1 ? 'warn' : '') : '') + row(T('k.through'), esc(z.children)) : '') + '</div>' +
@@ -550,14 +561,14 @@ function statusTab() {
 /* ---------- more information ---------- */
 function infoScreen() {
   const w = S.wifi, z = S.zigbee, h = z.next_hop, on = z.state === 'online';
-  return topBar(true) + '<div class="main">' + h1(T('i.title')) + lost() + hd('ZigRouter') + '<div class="card">' +
+  return topBar(true) + '<div class="main tabbed">' + h1(T('i.title')) + lost() + hd('ZigRouter') + '<div class="card">' +
     row(T('k.firmware'), esc(S.version)) + row(T('k.build'), esc(S.build)) + row(T('k.reset'), esc(S.reset_reason)) + row(T('k.memory'), T('s.free', { n: kb(S.heap) })) +
     row(T('k.chip'), esc(pair(S.chip, S.cpu_mhz + ' MHz'))) + row(T('k.flash'), esc(S.flash / 1048576 + ' MB')) + (S.migrated ? row(T('k.migrated'), T('s.from_tasmota')) : '') + '</div>' +
     hd('Wi-Fi') + '<div class="card">' + row(T('k.network'), esc(w.ssid || '—')) + (w.connected ? row(T('k.signal'), esc(w.rssi + ' dBm')) + row(T('k.channel'), esc(w.channel)) : '') +
     row(T('k.address'), esc(w.ip || '—')) + row(T('k.host'), esc(w.hostname + '.local')) + macRow(w.mac) + '</div>' +
     hd('Zigbee') + '<div class="card">' + row(T('k.firmware'), esc(stackName())) + row(T('k.tx_power'), T('zb.tx_max')) +
     (on ? row(T('k.channel'), esc(z.channel)) + (h ? row(T('k.parent_signal'), esc(rawSignal(h))) : '') + row(T('k.node'), esc(hex4(z.node))) + row('PAN', esc(hex4(z.pan))) : '') + (z.eui64 ? row(T('k.eui'), '0x' + esc(z.eui64)) : '') + '</div>' +
-    '<button class="b b2" data-a="copyinfo">' + T('i.copy') + '</button><p class="note">' + T('i.copy_note') + '</p></div>';
+    '<button class="b b2" data-a="copyinfo">' + T('i.copy') + '</button><p class="note">' + T('i.copy_note') + '</p></div>' + tabBar();
 }
 function rawSignal(h) { return pair('LQI ' + (h.lqi || '—'), h.rssi != null ? h.rssi + ' dBm' : ''); }
 // For a report of a problem: nothing that names the network, its addresses or its devices.
@@ -669,11 +680,11 @@ function nameRow(d) {
 }
 function namesScreen() {
   const n = S.names, run = namesReading(null);
-  if (!n.host || F.edit) return topBar(true) + '<div class="main">' + namesForm() + '</div>';
+  if (!n.host || F.edit) return topBar(true) + '<div class="main tabbed">' + namesForm() + '</div>' + tabBar();
   const q = F.q.trim().toLowerCase(), by = (a, b) => (a[1] || a[2] || hex4(a[0])).localeCompare(b[1] || b[2] || hex4(b[0]), L, { numeric: true });
   const hits = N.list.filter(d => !q || [d[1], d[2], hex4(d[0])].some(x => x.toLowerCase().includes(q))).sort(by);
   const some = hits.filter(d => d[1]), none = hits.filter(d => !d[1]);
-  return topBar(true) + '<div class="main">' + h1(T('nm.title'), false, pill('nameall', T('nm.again'), run)) + lost() +
+  return topBar(true) + '<div class="main tabbed">' + h1(T('nm.title'), false, pill('nameall', T('nm.again'), run)) + lost() +
     '<div class="card">' + (run ? working(t('nm.reading'), n.done ? String(n.done) : '') : '<div class="r"><span class="tile">' + ic('tag', 22) + '</span><span class="tx"><span class="t1">' + T('nm.count', { n: n.count }) + '</span><span class="t2">' + esc(namesAge()) + '</span></span></div>') +
     '<a class="r"' + newTab(coordUrl()) + '><span class="k">Tasmota</span><span class="v">' + esc(n.host) + '</span>' + ic('ext', 18, 'chev') + '</a></div>' +
     namesFail(null) + (n.other && !run ? alertBox('w', t('nm.other')) : '') +
@@ -683,7 +694,7 @@ function namesScreen() {
     (none.length ? hd(T('nm.nameless', { n: none.length })) + '<div class="card">' + none.map(nameRow).join('') + '</div><p class="note">' + T('nm.how', { a: hex4(none[0][0]) }) + '</p>' : '') +
     (!hits.length && (q || !n.count) ? '<div class="card empty">' + ic(q ? 'search' : 'tag', 34) + '<span>' + T(q ? 'nm.no_match' : 'nm.empty') + '</span></div>' : '') + (n.count >= 99 ? '<p class="note">' + T('nm.most') + '</p>' : '') +
     '<div class="card"><button class="r go" data-a="nameedit"' + (run ? ' disabled' : '') + '><span class="tx">' + T('nm.change') + '</span>' + ic('chev', 18, 'chev') + '</button>' + action('nameforget', T('nm.forget'), 'red', run) + '</div>' +
-    '<p class="note">' + T('nm.note') + '</p></div>';
+    '<p class="note">' + T('nm.note') + '</p></div>' + tabBar();
 }
 async function askNames(node) {
   const b = node == null ? { action: 'read' } : { action: 'read_one', node: node };
@@ -773,13 +784,13 @@ function mapScreen() {
       (n[2] === 3 ? '<span class="bad">' + T('m.silent') + '</span>' : '<span>' + T(ls.length === 1 ? 'm.count1' : 'm.count', { n: ls.length }) + '</span>') + '</span>', i === mapPick ? ' aria-current="true"' : '');
   }).join('') + '</div>' : '';
   const off = mapErr && S.zigbee.state !== 'online';
-  return topBar(true) + '<div class="main">' + h1(T('h.map'), false, pill('redraw', T('m.redraw'), run && !mapErr)) +
+  return topBar(true) + '<div class="main tabbed">' + h1(T('h.map'), false, pill('redraw', T('m.redraw'), run && !mapErr)) +
     '<p class="lead" role="status">' + (mapErr ? '' : run ? T('m.running') : T('m.done', { n: M.nodes.length, l: map3d.links().length, t: ago(M.age + (Date.now() - M.at) / 1000) })) + '</p>' + (offline ? lost() : mapErr ? alertBox(off ? 'w' : '', t(off ? 'm.failed' : 'a.failed'), off ? pill('gozigbee', 'Zigbee') : '') : '') +
     '<div class="card stage"><canvas id="map" tabindex="0" role="img" aria-label="' + T('m.hint') + '"></canvas><div class="zm"><button data-a="zoomin" aria-label="' + T('m.zoom_in') + '">' + ic('plus', 20) + '</button><button data-a="zoomout" aria-label="' + T('m.zoom_out') + '">' + ic('minus', 20) + '</button></div>' +
     (run && !mapErr ? '<div class="wait" aria-hidden="true"><span class="spin"></span>' + (M ? T('m.found', { n: M.nodes.length }) : '') + '</div>' : '') + '</div>' +
     '<div class="key">' + key('self', 'm.this') + key('coord', 'm.coordinator') + key('node', 'm.router') + '</div>' +
     '<div class="key">' + lk(4, 'm.strong') + lk(3, 'm.good') + lk(2, 'm.fair') + lk(1, 'm.weak') + '</div>' +
-    '<p class="note">' + T('m.hint') + (coordUrl() ? ' ' + T('m.hint_open') : '') + '</p>' + side + (M && M.nodes.length > 1 && !(S.names && S.names.host) ? '<div class="card">' + namesRow() + '</div>' : '') + list + '</div>';
+    '<p class="note">' + T('m.hint') + (coordUrl() ? ' ' + T('m.hint_open') : '') + '</p>' + side + (M && M.nodes.length > 1 && !(S.names && S.names.host) ? '<div class="card">' + namesRow() + '</div>' : '') + list + '</div>' + tabBar();
 }
 
 /* ---------- settings ---------- */
@@ -800,9 +811,13 @@ function otaOffer() {
   const u = S.update, n = u.notes || {}, list = n[L] || n[DEFLANG] || [];
   if (!u.version || u.state !== 'idle' || U && U.phase !== 'error') return '';
   // Somebody's own build is offered the newest release whatever its number.
-  return hd(T(u.back ? 'ota.back' : 'ota.new', { v: u.version })) + '<div class="card">' +
+  return '<h2 class="hd" id="offer" tabindex="-1">' + T(u.back ? 'ota.back' : 'ota.new', { v: u.version }) + '</h2><div class="card">' +
     (list.length ? '<ul class="notes">' + list.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : row(T('k.firmware'), esc(u.version))) + '</div>' +
     '<button class="b" data-a="otainstall">' + T(u.back ? 'ota.back_go' : 'ota.install', { v: u.version }) + '</button><p class="note">' + T('ota.note') + '</p>';
+}
+function versionRow() {
+  const v = esc(pair(S.version, S.official ? '' : t('fw.own')));
+  return news() ? '<div class="r new"><span class="tx"><span class="k">' + T('k.version') + '</span><span class="t2 ok">' + T('ota.new', { v: news() }) + '</span></span><span class="v">' + v + '</span></div>' : row(T('k.version'), v);
 }
 // Only a build that knows both has something to choose.
 const CHANNELS = [['stable', 'ch.stable'], ['beta', 'ch.beta']];
@@ -827,9 +842,9 @@ function settingsTab() {
     '<button class="r go" data-a="towifi"><span class="tx">' + T('k.wifi') + '</span><span class="v">' + esc(S.wifi.ssid || '—') + '</span>' + ic('chev', 18, 'chev') + '</button>' +
     '<div class="f"><label for="ls">' + T('a.language') + '</label><select id="ls" data-a="langsel">' + LANGS.map(l => '<option value="' + l.code + '"' + (l.code === L ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('') + '</select></div></div>' +
     '<p class="fe" id="nm-e" role="alert">' + (bad ? T(HOSTMSG[named]) : '') + '</p>' + (named === 'ok' ? alertBox('g', t('s.host_ok', { name: S.wifi.hostname })) : '') + '<p class="note">' + T('s.host_note') + '</p>' +
-    hd(T('h.firmware')) + '<div class="card">' + row(T('k.version'), esc(pair(S.version, S.official ? '' : t('fw.own')))) + channelRow(busy) + otaRows() + action('upload', T('up.choose'), '', busy) + '</div>' +
+    hd(T('h.firmware')) + '<div class="card">' + versionRow() + channelRow(busy) + otaRows() + action('upload', T('up.choose'), '', busy) + '</div>' +
     failed('channel') + (oe && !busy ? alertBox('', t(oe, { host: u.host })) : '') + (U && U.phase === 'error' ? alertBox('', t(U.err === 'gone' ? 'up.gone' : UPERRS[U.err] || 'up.failed')) : '') +
-    (u.channel === 'beta' ? '<p class="note">' + T('ch.note') + '</p>' : '') + '<p class="note">' + T('up.note') + '</p>' + onlyRow(busy) + otaOffer() +
+    (u.channel === 'beta' ? '<p class="note">' + T('ch.note') + '</p>' : '') + '<p class="note">' + T('up.note') + '</p>' + otaOffer() + onlyRow(busy) +
     '<div class="card">' + action('restart', T('a.restart'), '', busy) + '</div>' +
     '<div class="card">' + action('erase', T('a.erase'), 'red', busy) + '</div><p class="note">' + T('s.erase_note') + '</p>';
 }
@@ -1017,6 +1032,7 @@ app.addEventListener('click', async ev => {
   else if (a === 'tab') { goTab(v); if (v === 'logs') { await loadLog(); render(); } }
   else if (a === 'gozigbee') { clearTimeout(mapTimer); goTab('zigbee'); }
   else if (a === 'testlink') { goTab('zigbee'); ping(); const c = document.getElementById('link'); if (c) c.scrollIntoView({ block: 'center' }); }
+  else if (a === 'offer') { goTab('settings'); const o = document.getElementById('offer'); if (o) { o.focus({ preventScroll: true }); o.scrollIntoView(); } }
   else if (a === 'info') { view = 'info'; render(); window.scrollTo(0, 0); }
   else if (a === 'copyinfo') copyText(infoText(), t('i.copy'), el);
   else if (a === 'copymac') copyText(S.wifi.mac, t('i.copy_mac'), el);

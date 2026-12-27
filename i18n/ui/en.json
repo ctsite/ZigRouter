@@ -3,6 +3,7 @@
   "t.zigbee": "Zigbee",
   "t.settings": "Settings",
   "t.logs": "Logs",
+  "t.new": "{tab}, new firmware available",
   "a.back": "Back",
   "a.language": "Language",
   "a.show": "Show password",

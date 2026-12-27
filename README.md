@@ -70,7 +70,7 @@ The images are written to `~/esp/build/zigrouter/build/release/`, as `.bin` and 
 | | |
 |---|---|
 | `test/host/run.sh` | The router's logic against a made-up Zigbee module, on this computer. Needs OpenSSL, Node.js and one earlier `pio run` |
-| `python3 tools/mock_server.py` | The web page with a made-up bridge, at <http://127.0.0.1:8099/> |
+| `python3 tools/mock_server.py` | The web page with a made-up bridge, at <http://127.0.0.1:8099/>; `node test/web/page.mjs` tries in Chrome how it tells of a new version |
 | `python3 tools/mock_tasmota.py` | A made-up Tasmota coordinator, for the device names |
 | `python3 tools/build_site.py --no-installer --serve` | The [website](site) with its demo, at <http://localhost:8035/>; `node test/web/site.mjs DIR` tries it in Chrome |
 | `python3 tools/release.py` | A signed candidate, for whoever has the key |
