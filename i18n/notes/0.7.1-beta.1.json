@@ -1,0 +1,17 @@
+{
+  "en": [
+    "A new version shows on every page: a green dot on the Settings tab",
+    "Network map, Device names and More Information have the tabs at the bottom, too",
+    "The first check for updates comes 5 to 15 minutes after a restart"
+  ],
+  "zh-Hant": [
+    "有新版韌體時，「設定」分頁上會出現綠點，每一頁都看得到",
+    "「網路圖」「裝置名稱」「更多資訊」下方也有分頁列",
+    "重新開機後 5 到 15 分鐘才第一次檢查更新"
+  ],
+  "ja": [
+    "新しいバージョンがあると「設定」タブに緑の点が付き、どのページからでも分かります",
+    "「ネットワークマップ」「デバイス名」「詳しい情報」にも、下にタブが並びます",
+    "再起動後、最初のアップデート確認は 5〜15 分後に行います"
+  ]
+}
