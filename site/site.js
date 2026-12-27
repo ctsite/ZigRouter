@@ -16,7 +16,7 @@
   all('a[href$="install/"]').forEach(a => a.addEventListener('click', () => keep(document.documentElement.className)));
 
   // Which kind of place a link leads to, never its address.
-  const PROJECT = 'https://github.com/ctsite/ZigRouter', OTHERS = { 'tasict.bobaboba.me': 'boba', 'paypal.me': 'paypal', 'namibridge32.ctsite.cc': 'namibridge' };
+  const PROJECT = 'https://github.com/ctsite/ZigRouter', OTHERS = { 'tasict.bobaboba.me': 'boba', 'paypal.me': 'paypal', 'kazebridge32.ctsite.cc': 'kazebridge', 'namibridge32.ctsite.cc': 'namibridge' };
   const kind = a => {
     if (/\/install\/$/.test(a.pathname) && a.host === location.host) return 'install';
     if (!a.href.startsWith(PROJECT)) return OTHERS[a.hostname] || '';

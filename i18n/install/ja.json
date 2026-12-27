@@ -64,6 +64,7 @@
   "z.permit": "コーディネーター（Zigbee2MQTT や ZHA など）で新しいデバイスの参加を許可します。",
   "z.join": "ZigRouter の「Zigbee」ページで「Zigbee ネットワークに参加」を押します。",
   "z.done": "「中継中」と表示されれば完了です。",
+  "z.more": "エアコンや ZBBridge Pro もお持ちですか？同じ作者の KazeBridge32 は、ESP32 1 枚で対応エアコンを HomeKit や Matter につなぎます。NamiBridge32（英語のサイト）なら、ZBBridge Pro だけで Zigbee デバイスを管理できます。",
   "o.title": "何をしますか？",
   "o.radio": "Zigbee モジュールを更新",
   "o.radio2": "ZigRouter に「応答なし」と表示されるとき",

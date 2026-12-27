@@ -231,6 +231,8 @@ const tests = {
         for (const d of await p.run('[...document.querySelectorAll("[data-a=disc]")].map(e=>e.dataset.v)')) await p.press('disc', d);
         await p.pic([short, width, h || 'start'].join('-') + (dark ? '-dark' : ''));
       }
+      await p.run('location.hash="pair"'); await p.until('!busy && scr===ROUTES.pair');
+      same(await p.run('[...app.querySelectorAll(".note a")].map(a=>a.href).join(" ")'), 'https://kazebridge32.ctsite.cc/' + { en: '', zh: 'zh-TW/', ja: 'ja/' }[short] + ' https://namibridge32.ctsite.cc/' + { en: '', zh: 'zh-TW/', ja: '' }[short], lang + ': the last screen leads to the other projects');
       await p.end(lang + ' ' + width);
     })));
   },

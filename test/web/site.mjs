@@ -109,6 +109,19 @@ async function stars() {
     await q.shot('header-' + w); for (const s of ['#fit', '#support']) { await q.ev('document.querySelector("' + s + '").scrollIntoView({ block: "center", behavior: "instant" }), 0'); await sleep(200); await q.shot(s.slice(1) + '-' + w); }
   }
 }
+async function family() {
+  const NAMI = 'https://namibridge32.ctsite.cc/', KAZE = 'https://kazebridge32.ctsite.cc/';
+  for (const [path, dir, nami] of [['', '', ''], ['zh-TW/', 'zh-TW/', 'zh-TW/'], ['ja/', 'ja/', '']]) for (const [w, dark] of [[320, true], [390, false], [800, true], [1280, false]]) {
+    const p = await open(path, { w, dark, lang: 'en' }); await p.until('document.readyState === "complete"', path + ' loads');
+    const got = await p.ev('[...document.querySelectorAll("#family a")].map(a => a.href).join(" ")');
+    check(got === KAZE + dir + ' ' + NAMI + nami, path + ' leads to the other projects: ' + got);
+    check(await p.ev('[...document.querySelectorAll("main > section")].slice(-2).map(s => s.id).join()') === 'family,support', path + ': they come after everything else, before the support');
+    await p.ev('document.querySelector("#family").scrollIntoView({ block: "start", behavior: "instant" }), 0');
+    await p.until('[...document.querySelectorAll("#family img")].every(i => i.complete && i.naturalWidth)', path + ' at ' + w + ' has both marks');
+    check(await p.ev('[...document.querySelectorAll("#family a")].every(a => a.getBoundingClientRect().height >= 44)'), path + ' at ' + w + ': both links can be tapped');
+    await p.shot('family-' + (dir.slice(0, 2) || 'en') + '-' + w);
+  }
+}
 async function analytics() {
   const asks = 'document.querySelector(".consent")', cookies = 'document.cookie.split("; ").filter(x => x.startsWith("_ga")).length', loads = 'document.querySelectorAll("script[src*=googletagmanager]").length';
   const sent = '(window.dataLayer || []).map(a => Array.from(a)).filter(a => a[0] === "event").map(a => a[1] + ":" + Object.entries(a[2]).filter(x => !["site_lang", "page_type"].includes(x[0])).map(x => x[1]).join()).join(" ")';
@@ -132,10 +145,10 @@ async function analytics() {
   await yes.until(asks, 'the site asks again elsewhere'); await yes.shot('ask-en-dark'); await yes.press('[data-consent=granted]');
   check(!await yes.ev(asks) && await yes.ev(loads) === 1, 'Allow loads it');
   await yes.ev('document.addEventListener("click", e => { if (e.target.closest("a")) e.preventDefault(); })');
-  for (const s of ['.go a[href$="install/"]', '#install .plain', 'footer a[href$=issues]', '#fit .no a', '.gh', '#support .b', '.pay', '[data-lang=ja]', '[data-lang=en]', '.top .name']) await yes.press(s);
+  for (const s of ['.go a[href$="install/"]', '#install .plain', 'footer a[href$=issues]', '#fit .no a', '.gh', '#support .b', '.pay', '#family li:first-child a', '[data-lang=ja]', '[data-lang=en]', '.top .name']) await yes.press(s);
   await yes.until('document.querySelector("#demo").scrollIntoView({ behavior: "instant" }), document.querySelector("#demo").contentDocument.querySelector("[data-v=zigbee]")', 'the demo is there');
   await yes.ev('[1, 2].forEach(() => document.querySelector("#demo").contentWindow.dispatchEvent(new PointerEvent("pointerdown")))');
-  const got = await yes.ev(sent); check(got === 'page_view: link_click:install link_click:releases link_click:issues link_click:namibridge link_click:github link_click:boba link_click:paypal lang_switch:ja demo_use:', 'events: ' + got);
+  const got = await yes.ev(sent); check(got === 'page_view: link_click:install link_click:releases link_click:issues link_click:namibridge link_click:github link_click:boba link_click:paypal link_click:kazebridge lang_switch:ja demo_use:', 'events: ' + got);
   const set = await yes.ev('JSON.stringify(window.dataLayer.map(a => Array.from(a)).filter(a => a[0] === "consent" || a[0] === "set"))');
   check(/"ad_storage":"denied"/.test(set) && /"cookie_domain":"zigrouter.ctsite.cc"/.test(set) && /"allow_google_signals":false/.test(set) && /"send_page_view":false/.test(set), 'set up as told: ' + set);
   check(await yes.ev('window.dataLayer.map(a => Array.from(a)).filter(a => a[0] === "event").every(a => a[2].site_lang === "en" && a[2].page_type === "home")'), 'every event says the language and the kind of page');
@@ -178,6 +191,8 @@ try {
   await Promise.all([house(), languages(), demo('zh-Hant', false), demo('en', true)]);
   await closeAll();
   await Promise.all([stars(), analytics()]);
+  await closeAll();
+  await family();
   check(!errors.length, 'errors: ' + errors.join('\n'));
   check(!outside.length, 'requests elsewhere: ' + outside.join(' '));
 } finally {

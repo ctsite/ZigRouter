@@ -50,7 +50,6 @@ GA_ID = "G-SV6VNQ9VBB"
 MARK = "zigrouter-site"  # in every page, to know a folder made here
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 BOBA, PAYPAL = "https://tasict.bobaboba.me", "https://paypal.me/tasict"
-NAMI = "https://namibridge32.ctsite.cc/"  # the firmware for the ZBBridge Pro
 esc = html.escape
 
 # The repository's link in the header: GitHub's mark, the name, and below it the
@@ -289,8 +288,12 @@ def page(lang, langs, t, files, version):
     radios = "".join('<input type="radio" name="at" id="at-%s" value="%s"%s>' % (s, s, " checked" if s == "landing" else "") for s in STATES)
     labels = "".join('<label for="at-%s">%s</label>' % (s, T("at." + s)) for s in STATES)
     says = "".join('<span class="at-%s">%s</span>' % (s, T("say." + s, n=len(reached(s)), all=n)) for s in STATES)
-    nami = '<a href="%s">NamiBridge32</a>' % NAMI
+    nami = '<a href="%s">NamiBridge32</a>' % build_installer.sister("NamiBridge32", lang)  # the firmware for the ZBBridge Pro
     fit = "".join('<li class="%s"><h3>%s</h3><p class="v">%s</p><p>%s</p></li>' % (c, T("fit.%d" % i), T("fit.%dv" % i).replace("{nami}", nami), T("fit.%dp" % i).replace("{nami}", nami)) for i, c in ((1, "yes"), (2, "yes"), (3, "no"), (4, "no")))
+    # The author's other projects come last, once everything about this one is said.
+    family = "".join('<li><p class="who"><img src="%s%s" alt="" width="44" height="44" loading="lazy">%s</p><h3>%s</h3><p>%s</p><p class="needs">%s</p><p><a href="%s">%s</a></p></li>' % (
+        up, stamp(files, icon), name, T("fam.%d" % i), T("fam.%dp" % i), T("fam.%dn" % i), build_installer.sister(name, lang), T("fam.%dg" % i))
+        for i, (name, icon) in enumerate((("KazeBridge32", "kazebridge.svg"), ("NamiBridge32", "namibridge.svg")), 1))
     return frame(lang, langs, t, files, version, "", t["title"], t["desc"], """<section class="hero"><div class="in">
 <div class="say"><h1>%(h1)s</h1><p class="lead">%(lead)s</p>
 <p class="go"><a class="b" href="%(up)sinstall/">%(go_ins)s</a><a class="b plain" href="#try">%(go_try)s</a></p></div>
@@ -309,7 +312,9 @@ def page(lang, langs, t, files, version):
 <section><div class="in"><h2>%(feat_h)s</h2>%(feats)s</div></section>
 <section id="install" class="tint"><div class="in"><h2>%(ins_h)s</h2><p class="lead">%(ins_p)s</p>%(steps)s
 <p class="go"><a class="b" href="%(up)sinstall/">%(ins_go)s</a><a class="b plain" href="%(repo)s/releases">%(ins_files)s</a></p></div></section>
-<section id="updates"><div class="in"><h2>%(up_h)s</h2><p class="lead">%(up_p)s</p>%(ups)s</div></section>""" % {
+<section id="updates"><div class="in"><h2>%(up_h)s</h2><p class="lead">%(up_p)s</p>%(ups)s</div></section>
+<section id="family" class="tint"><div class="in"><h2>%(fam_h)s</h2><p class="lead">%(fam_p)s</p>
+<ul class="feats pairs family">%(family)s</ul></div></section>""" % {
         "code": lang["code"], "up": up, "repo": REPO,
         "h1": T("h1").replace("\n", "<br>"), "lead": T("lead"), "go_ins": T("go.install"), "go_try": T("go.try"),
         "house_q": T("house.q"), "radios": radios, "labels": labels, "house": house(t["house.alt"], t["house.coord"]), "says": says, "house_note": T("house.note"),
@@ -319,6 +324,7 @@ def page(lang, langs, t, files, version):
         "ins_h": T("ins.h"), "ins_p": T("ins.p"), "steps": items("ol", "steps", ["ins.%d" % i for i in range(1, 4)]), "ins_go": T("ins.go"),
         "ins_files": T("ins.files") + (" (%s)" % version if version else ""),
         "up_h": T("up.h"), "up_p": T("up.p"), "ups": items("ul", "feats pairs", ["up.%d" % i for i in range(1, 5)]),
+        "fam_h": T("fam.h"), "fam_p": T("fam.p"), "family": family,
     })
 
 
@@ -340,8 +346,8 @@ def build(out, at=None, installer=True, quick=False):
     if langs[0]["code"] != default or langs[0]["site"]["dir"]:
         fail("i18n/languages.json: the default language comes first, at the top of the site")
     texts = words(langs, texts)
-    asked = set(re.findall(r'"((?:nav|go|house|at|say|fit|try|feat|ins|up|foot|ga|pv|give|demo)\.(?!js\b)\w+|title|desc|h1|lead|skip)"', Path(__file__).read_text(encoding="utf-8")))
-    asked |= {"%s.%d%s" % (a, i, b) for a, n, bs in (("fit", 4, ("", "v", "p")), ("try", 4, ("", "p")), ("feat", 6, ("", "p")), ("ins", 3, ("", "p")), ("up", 4, ("", "p"))) for i in range(1, n + 1) for b in bs}
+    asked = set(re.findall(r'"((?:nav|go|house|at|say|fit|try|feat|ins|up|fam|foot|ga|pv|give|demo)\.(?!js\b)\w+|title|desc|h1|lead|skip)"', Path(__file__).read_text(encoding="utf-8")))
+    asked |= {"%s.%d%s" % (a, i, b) for a, n, bs in (("fit", 4, ("", "v", "p")), ("try", 4, ("", "p")), ("feat", 6, ("", "p")), ("ins", 3, ("", "p")), ("up", 4, ("", "p")), ("fam", 2, ("", "p", "n", "g"))) for i in range(1, n + 1) for b in bs}
     asked |= {a + "." + s for s in STATES for a in ("at", "say")}
     if asked != set(texts[default]):
         fail("texts asked for and those there are differ: %s" % sorted(asked ^ set(texts[default])))
@@ -352,7 +358,7 @@ def build(out, at=None, installer=True, quick=False):
         shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)
     version = build_installer.build(out / "install", at, site=True) if installer else ""
-    files = {"assets/" + n: (SRC / n).read_bytes() for n in ("icon.svg", "site.css", "site.js", "analytics.js", "demo.js", "boba.png")}
+    files = {"assets/" + n: (SRC / n).read_bytes() for n in ("icon.svg", "site.css", "site.js", "analytics.js", "demo.js", "boba.png", "kazebridge.svg", "namibridge.svg")}
     files.update({"assets/og-%s.png" % l["code"]: (SRC / "og" / (l["code"] + ".png")).read_bytes() for l in langs})
     for l in langs:
         files[l["site"]["dir"] + "index.html"] = page(l, langs, texts[l["code"]], files, version).encode()

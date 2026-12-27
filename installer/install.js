@@ -52,6 +52,11 @@ function away(text, cls) {
   return '<a class="b' + (cls ? ' ' + cls : '') + '" target="_blank" rel="noopener noreferrer"' + (h ? ' href="http://' + esc(h) + '/"' : ' aria-disabled="true"') + '><span>' + esc(text) + '</span>' + ic('ext', 18) + '</a>';
 }
 function link(text, href) { return '<a class="r lnk" target="_blank" rel="noopener noreferrer" href="' + esc(href) + '"><span class="tx">' + esc(text) + '</span>' + ic('ext', 18, 'chev') + '</a>'; }
+// The author's other projects, last of all: nobody is led away before it runs.
+function sisters() {
+  const to = LANGS.find(l => l.code === L).sisters;
+  return '<p class="note">' + T('z.more').replace(/KazeBridge32|NamiBridge32/g, n => '<a target="_blank" rel="noopener noreferrer" href="' + to[n] + '">' + n + '</a>') + '</p>';
+}
 function row(k, v) { return '<div class="r"><span class="k">' + esc(k) + '</span><span class="v">' + esc(v) + '</span></div>'; }
 function choice(to, k) {
   return '<button type="button" class="r go" data-a="go" data-v="' + to + '"><span class="tx"><span class="t1">' + T(k) + '</span><span class="t2">' + T(k + '2') + '</span></span>' + ic('chev', 20, 'chev') + '</button>';
@@ -114,7 +119,7 @@ V.radio = () => head(t('r.title'), t('r.lead')) + (address() ? '' : hostField('a
   T('r.wait')
 ]) + btn(t('r.done'), 'go', '', 'pair') + note(t('r.note')) + '<div class="card">' + link(t('r.src'), NCP) + '</div>';
 
-V.pair = () => head(t('z.title'), t('z.lead')) + (address() ? '' : hostField('ad.link')) + steps([T('z.permit'), T('z.join'), T('z.done')]) + away(t('c.open')) + btn(t('c.another'), 'go', 'b3', '');
+V.pair = () => head(t('z.title'), t('z.lead')) + (address() ? '' : hostField('ad.link')) + steps([T('z.permit'), T('z.join'), T('z.done')]) + away(t('c.open')) + btn(t('c.another'), 'go', 'b3', '') + sisters();
 
 V.ours = () => head(t('o.title')) + '<div class="card">' + choice('radio', 'o.radio') + choice('restore', 'o.undo') + '</div>' + note(t('o.note'));
 

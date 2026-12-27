@@ -43,6 +43,10 @@ SITE = "https://api.github.com"
 FEED = "/repositories/1513557847/contents/update.json?ref=updates"  # where routers look, too
 FLASH = 2 << 20  # what the bridge has, and the firmware is built for
 
+# The author's other projects: their sites, and the languages' folders there.
+SISTERS = {"KazeBridge32": ("https://kazebridge32.ctsite.cc/", ("", "zh-TW/", "ja/")),
+           "NamiBridge32": ("https://namibridge32.ctsite.cc/", ("", "zh-TW/"))}
+
 TOOL = "esptool-js-0.7.1"
 TOOL_URL = "https://registry.npmjs.org/esptool-js/-/%s.tgz" % TOOL
 TOOL_SHA512 = "vw1isT5ROHgpRmMG3y6B81dceeZ7O1WhF1x05qFbAlH8N0N/pOQqODzJLA+36lCbOXCw06iA4CWctyrQQ7VeSA=="
@@ -64,6 +68,12 @@ def fetch(url):
             return r.read()
     except OSError as e:
         fail("%s: %s" % (url, e))
+
+
+def sister(name, lang):
+    """Another project's site, in this language where it has it, or else in English."""
+    url, dirs = SISTERS[name]
+    return url + (lang["site"]["dir"] if lang["site"]["dir"] in dirs else "")
 
 
 def b64(data):
@@ -113,6 +123,8 @@ def page(facts):
         fail("texts the page asks for and there aren't: %s; texts nobody asks for: %s" % (sorted(asked - keys), sorted(keys - asked)))
 
     meta = [{k: l[k] for k in ("code", "label", "name", "html", "match", "font")} for l in langs]
+    for m, l in zip(meta, langs):
+        m["sisters"] = {n: sister(n, l) for n in SISTERS}
     short = functools.partial(json.dumps, ensure_ascii=False, separators=(",", ":"))
     script = "'use strict';\nconst INSTALL=%s,LANGS=%s,DEFLANG=%s,STR=%s;\n%s" % (
         short(facts), short(meta), short(default), short(tables), build_web.minify(js))

@@ -64,6 +64,7 @@
   "z.permit": "Permit joining on your coordinator, for example in Zigbee2MQTT or ZHA.",
   "z.join": "Open ZigRouter's Zigbee page and press “Join a Zigbee Network”.",
   "z.done": "When it says “Relaying”, you're done.",
+  "z.more": "Got an air conditioner or a ZBBridge Pro too? By the same author: KazeBridge32 adds HomeKit or Matter to compatible air conditioners with an ESP32, and NamiBridge32 lets the ZBBridge Pro run Zigbee devices without a server.",
   "o.title": "What would you like to do?",
   "o.radio": "Update the Zigbee module",
   "o.radio2": "When ZigRouter says that it isn't answering",

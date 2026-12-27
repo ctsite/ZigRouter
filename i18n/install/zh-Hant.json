@@ -64,6 +64,7 @@
   "z.permit": "在協調器上允許新裝置加入，例如 Zigbee2MQTT 或 ZHA。",
   "z.join": "打開 ZigRouter 的「Zigbee」頁，按「加入 Zigbee 網路」。",
   "z.done": "看到「正在轉送」就完成了。",
+  "z.more": "家裡也有冷氣，或 ZBBridge Pro？同一位作者的 KazeBridge32 用一片 ESP32 讓相容的冷氣加入 HomeKit 或 Matter，NamiBridge32 讓 ZBBridge Pro 不靠伺服器就能管理 Zigbee 裝置。",
   "o.title": "想做什麼？",
   "o.radio": "更新 Zigbee 模組",
   "o.radio2": "ZigRouter 說它沒有回應的時候",
