@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The website in a headless Chrome: the house, the languages, and every
-// screen of the demo, whose router is made up in the browser.
+// The website in a headless Chrome: the house, the languages, the question
+// about analytics, and every screen of the demo, whose router is made up in the
+// browser. The site's own name leads to this computer here and no other name
+// anywhere, so nothing is ever sent to Google.
 //
 //   python3 tools/build_site.py --no-installer --quick --out DIR
 //   node test/web/site.mjs DIR [--shots DIR]
@@ -26,10 +28,10 @@ const server = createServer((q, r) => {
   r.writeHead(200, { 'Content-Type': TYPES[extname(f)] || 'application/octet-stream' }); r.end(readFileSync(f));
 });
 await new Promise(r => server.listen(0, '127.0.0.1', r));
-const HERE = 'http://127.0.0.1:' + server.address().port + '/';
+const PORT = server.address().port, HERE = 'http://127.0.0.1:' + PORT + '/', SITE = 'http://zigrouter.ctsite.cc:' + PORT + '/';
 
 const tmp = mkdtempSync(join(tmpdir(), 'zigrouter-site-'));
-const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + tmp, '--no-first-run', '--hide-scrollbars', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + tmp, '--no-first-run', '--hide-scrollbars', '--host-resolver-rules=MAP zigrouter.ctsite.cc 127.0.0.1,MAP * ~NOTFOUND,EXCLUDE 127.0.0.1', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const socket = await new Promise((r, no) => { let b = ''; chrome.stderr.on('data', d => { b += d; const m = /ws:\/\/\S+/.exec(b); if (m) r(m[0]); }); chrome.on('exit', () => no(new Error('Chrome ended: ' + b))); });
 const ws = new WebSocket(socket); await new Promise(r => { ws.onopen = r; });
 let id = 0; const wait = new Map(), errors = [], outside = [];
@@ -37,22 +39,29 @@ ws.onmessage = e => {
   const m = JSON.parse(e.data), p = m.params;
   if (m.id) { const [a, b] = wait.get(m.id); wait.delete(m.id); if (m.error) b(new Error(m.error.message)); else a(m.result); }
   else if (m.method === 'Runtime.exceptionThrown') errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
-  else if (m.method === 'Network.requestWillBeSent' && !p.request.url.startsWith(HERE) && !p.request.url.startsWith('data:')) outside.push(p.request.url);
+  else if (m.method === 'Network.requestWillBeSent' && !p.request.url.startsWith(HERE) && !p.request.url.startsWith(SITE) && !p.request.url.startsWith('data:')) outside.push(p.request.url);
 };
-const send = (method, params = {}, sessionId) => new Promise((a, b) => { wait.set(++id, [a, b]); ws.send(JSON.stringify({ id, method, params, sessionId })); });
-async function open(path, { w = 1280, h = 900, lang = 'en-US', dark = false } = {}) {
-  const { browserContextId } = await send('Target.createBrowserContext'), { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
+// Chrome may never answer for a page that went away.
+const send = (method, params = {}, sessionId) => new Promise((a, b) => {
+  const late = setTimeout(() => b(new Error('no answer from Chrome to ' + method + ' ' + JSON.stringify(params).slice(0, 200))), 20000);
+  wait.set(++id, [x => { clearTimeout(late); a(x); }, x => { clearTimeout(late); b(x); }]); ws.send(JSON.stringify({ id, method, params, sessionId }));
+});
+const contexts = [];
+const closeAll = () => Promise.all(contexts.splice(0).map(browserContextId => send('Target.disposeBrowserContext', { browserContextId })));
+async function open(path, { w = 1280, h = 900, lang = 'en-US', dark = false, at = HERE } = {}) {
+  const { browserContextId } = await send('Target.createBrowserContext'); contexts.push(browserContextId);
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }), c = (m, p) => send(m, p, sessionId);
   for (const d of ['Page', 'Runtime', 'Network']) await c(d + '.enable');
   await c('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
   await c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
   const { userAgent } = await send('Browser.getVersion');
   await c('Emulation.setUserAgentOverride', { userAgent, acceptLanguage: lang });
-  await c('Page.navigate', { url: HERE + path });
+  await c('Page.navigate', { url: at + path });
   const ev = async x => { const r = await c('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(x + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text)); return r.result.value; };
   const until = async (x, what, s = 12) => { const end = Date.now() + s * 1000; for (;;) { let ok = false; try { ok = await ev(x); } catch { /* the page is loading */ } if (ok) { check(true, what); return true; } if (Date.now() > end) { check(false, what); return false; } await sleep(100); } };
   const shot = async name => { if (SHOTS) writeFileSync(join(SHOTS, name + '.png'), Buffer.from((await c('Page.captureScreenshot', { format: 'png' })).data, 'base64')); };
-  return { ev, until, shot, press: s => ev('document.querySelector(' + JSON.stringify(s) + ').click()') };
+  return { ev, until, shot, go: url => c('Page.navigate', { url }), press: s => ev('document.querySelector(' + JSON.stringify(s) + ').click()') };
 }
 
 async function house() {
@@ -82,6 +91,50 @@ async function languages() {
     check(await q.ev('document.documentElement.scrollWidth') <= w, path + ' at ' + w + ' scrolls sideways');
   }
 }
+async function analytics() {
+  const asks = 'document.querySelector(".consent")', cookies = 'document.cookie.split("; ").filter(x => x.startsWith("_ga")).length', loads = 'document.querySelectorAll("script[src*=googletagmanager]").length';
+  const sent = '(window.dataLayer || []).map(a => Array.from(a)).filter(a => a[0] === "event").map(a => a[1] + ":" + Object.values(a[2]).join()).join(" ")';
+  // Not the site's own address: no question, and no button for it.
+  const other = await open(''); await other.until('document.readyState === "complete"', 'a copy loads'); await sleep(300);
+  check(!await other.ev(asks) && await other.ev('document.querySelector("footer [data-consent-reset]").hidden'), 'a copy of the site asks nothing');
+  // No: nothing is loaded, and the question stays away.
+  const no = await open('', { at: SITE, w: 390 });
+  await no.until(asks, 'the site asks'); check(!await no.ev(loads) && !await no.ev('"zrTrack" in window'), 'nothing before an answer'); await no.shot('ask-en-390');
+  const wide = await no.ev('[...document.querySelectorAll(".consent button")].map(b => Math.round(b.getBoundingClientRect().width)).join()');
+  const room = await no.ev('(() => { const b = document.querySelector(".consent"), o = b.getBoundingClientRect(), p = b.querySelector("p").getBoundingClientRect(); return [p.left - o.left, p.top - o.top, o.height].map(Math.round); })()');
+  check(room[0] === 20 && room[1] <= 20 && room[2] < 210, 'the question has its margins: ' + room);
+  check(new Set(wide.split(',')).size === 1, 'both answers are as large: ' + wide);
+  await no.ev('scrollTo(0, 1e6)'); await sleep(900);
+  check(await no.ev('document.querySelector("footer .in").getBoundingClientRect().bottom <= document.querySelector(".consent").getBoundingClientRect().top + 1'), 'the footer can be read above the question');
+  await no.press('[data-consent=denied]'); check(!await no.ev(asks) && !await no.ev(loads), 'Decline loads nothing');
+  await no.go(SITE + 'privacy/'); await no.until('document.querySelector(".doc") && document.readyState === "complete"', 'the privacy page loads'); await sleep(300);
+  check(!await no.ev(asks), 'and the question stays away'); check(!outside.length, 'requests elsewhere before a yes: ' + outside.join(' '));
+  // Yes: what is counted, and a changed mind.
+  const yes = await open('', { at: SITE, dark: true });
+  await yes.until(asks, 'the site asks again elsewhere'); await yes.shot('ask-en-dark'); await yes.press('[data-consent=granted]');
+  check(!await yes.ev(asks) && await yes.ev(loads) === 1, 'Allow loads it');
+  await yes.ev('document.addEventListener("click", e => { if (e.target.closest("a")) e.preventDefault(); })');
+  for (const s of ['.go a[href$="install/"]', '#install .plain', '#untried a', '[data-lang=ja]', '[data-lang=en]', '.top .name']) await yes.press(s);
+  await yes.until('document.querySelector("#demo").scrollIntoView() || document.querySelector("#demo").contentDocument.querySelector("[data-v=zigbee]")', 'the demo is there');
+  await yes.ev('[1, 2].forEach(() => document.querySelector("#demo").contentWindow.dispatchEvent(new PointerEvent("pointerdown")))');
+  const got = await yes.ev(sent); check(got === 'link_click:install link_click:releases link_click:issues lang_switch:ja demo_use:', 'events: ' + got);
+  const set = await yes.ev('JSON.stringify(window.dataLayer.map(a => Array.from(a)).filter(a => a[0] !== "js" && a[0] !== "event"))');
+  check(/"ad_storage":"denied"/.test(set) && /"cookie_domain":"zigrouter.ctsite.cc"/.test(set) && /"allow_google_signals":false/.test(set) && /"site_lang":"en","page_type":"home"/.test(set), 'set up as told: ' + set);
+  await yes.ev('document.cookie = "_ga=1; path=/; domain=zigrouter.ctsite.cc"'); check(await yes.ev(cookies) === 1, 'a cookie to remove');
+  await yes.press('footer [data-consent-reset]');
+  check(await yes.ev(asks + ' !== null') && !await yes.ev(cookies) && !await yes.ev('"zrTrack" in window'), 'Analytics settings stops it, removes its cookies and asks again');
+  await yes.press('[data-consent=denied]'); check(await yes.ev('localStorage.getItem("zigrouter-analytics")') === 'denied', 'the new answer is kept');
+  check(outside.length && outside.every(u => u.startsWith('https://www.googletagmanager.com/gtag/js?id=G-')), 'only the one script from elsewhere: ' + outside.join(' ')); outside.length = 0;
+  for (const [path, w, dark] of [['zh-TW/privacy/', 390, false], ['ja/privacy/', 320, true], ['privacy/', 1280, false]]) {
+    const p = await open(path, { at: SITE, w, dark }); await p.until(asks, path + ' asks'); await p.press('[data-consent=denied]');
+    check(await p.ev('document.documentElement.scrollWidth') <= w, path + ' at ' + w + ' scrolls sideways');
+    check(await p.ev('document.querySelector(".doc h1").getBoundingClientRect().top - document.querySelector(".top").getBoundingClientRect().bottom') >= 40, path + ' starts clear of the header');
+    check(!/[{}*`]/.test(await p.ev('document.querySelector(".doc").innerText')), path + ' has no marks left'); await p.shot('privacy-' + path.replace(/\W/g, '') + w);
+    await p.press('.doc [data-consent-reset]'); check(await p.ev(asks + ' !== null'), path + ' asks again from its own button'); await p.shot('privacy-ask-' + path.replace(/\W/g, '') + w);
+    await p.press('.top .name'); await p.until('document.querySelector(".place")', path + ' leads home');
+    check(await p.ev('location.pathname') === '/' + path.replace('privacy/', ''), path + ' leads to its own language');
+  }
+}
 async function demo(l, dark) {
   const p = await open('demo/?l=' + l, { w: 390, h: 760, dark }), tab = t => p.press('[data-v=' + t + ']');
   await p.until('document.querySelector(".tabs, [data-v=zigbee]")', l + ': the demo shows its status');
@@ -104,6 +157,8 @@ async function demo(l, dark) {
 
 try {
   await Promise.all([house(), languages(), demo('zh-Hant', false), demo('en', true)]);
+  await closeAll();
+  await analytics();
   check(!errors.length, 'errors: ' + errors.join('\n'));
   check(!outside.length, 'requests elsewhere: ' + outside.join(' '));
 } finally {

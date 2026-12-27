@@ -11,6 +11,7 @@ One page for each language of i18n/languages.json, from the texts in
 i18n/site/ and the style and script in site/; the default language at the top,
 the others in folders of their own. Beside them:
 
+  privacy/    what the router and this website send, in each language's folder
   install/    the installer, as tools/build_installer.py makes it
   demo/       the router's own page (web/), answered by site/demo.js
 
@@ -43,6 +44,9 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "site"
 BASE = "https://zigrouter.ctsite.cc/"
 REPO = "https://github.com/ctsite/ZigRouter"
+# Google Analytics' ID of this website, which is public. Without one there is no
+# question, no script and nothing about it on the privacy page.
+GA_ID = "G-SV6VNQ9VBB"
 MARK = "zigrouter-site"  # in every page, to know a folder made here
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
 esc = html.escape
@@ -146,31 +150,44 @@ def stamp(files, name):
     return "assets/%s?v=%s" % (name, hashlib.sha256(files["assets/" + name]).hexdigest()[:10])
 
 
-def page(lang, langs, t, files, version):
-    up = "../" * lang["site"]["dir"].count("/")
-    T = lambda k, **v: esc(t[k].format(**v) if v else t[k])
-    out = lambda url, text, cls="": '<a%s href="%s">%s</a>' % (' class="%s"' % cls if cls else "", url, text)
-    items = lambda tag, cls, keys, more=lambda k: "": "<%s class=\"%s\">%s</%s>" % (
-        tag, cls, "".join("<li><h3>%s</h3>%s<p>%s</p></li>" % (T(k), more(k), T(k + "p")) for k in keys), tag)
-    n = len(DEVICES)
-    radios = "".join('<input type="radio" name="at" id="at-%s" value="%s"%s>' % (s, s, " checked" if s == "landing" else "") for s in STATES)
-    labels = "".join('<label for="at-%s">%s</label>' % (s, T("at." + s)) for s in STATES)
-    says = "".join('<span class="at-%s">%s</span>' % (s, T("say." + s, n=len(reached(s)), all=n)) for s in STATES)
-    fit = "".join('<li class="%s"><h3>%s</h3><p class="v">%s</p><p>%s</p></li>' % (c, T("fit.%d" % i), T("fit.%dv" % i), T("fit.%dp" % i)) for i, c in ((1, "yes"), (2, "yes"), (3, "no"), (4, "no")))
+def choice(t, hidden=""):
+    """The button that asks about analytics again; analytics.js shows it."""
+    return '<button type="button" class="again" data-consent-reset%s>%s</button>' % (hidden, esc(t["foot.ga"]))
+
+
+def frame(lang, langs, t, files, name, title, desc, main):
+    """A page's head, header and footer. name is its folder in each language's."""
+    up = "../" * (lang["site"]["dir"] + name).count("/")
+    home = "../" if name else ""
+    T = lambda k: esc(t[k])
+    link = lambda url, text: '<a href="%s">%s</a>' % (url, text)
     others = "".join('<a href="%s" lang="%s" hreflang="%s" data-lang="%s"%s>%s</a>' % (
-        (up + l["site"]["dir"]) or "./", l["html"], l["site"]["hreflang"], l["code"], ' aria-current="page"' if l is lang else "", esc(l["name"])) for l in langs)
-    url = BASE + lang["site"]["dir"]
+        (up + l["site"]["dir"] + name) or "./", l["html"], l["site"]["hreflang"], l["code"], ' aria-current="page"' if l is lang else "", esc(l["name"])) for l in langs)
+    url = BASE + lang["site"]["dir"] + name
     head = ['<link rel="canonical" href="%s">' % url]
-    head += ['<link rel="alternate" hreflang="%s" href="%s">' % (l["site"]["hreflang"], BASE + l["site"]["dir"]) for l in langs]
-    head.append('<link rel="alternate" hreflang="x-default" href="%s">' % BASE)
+    head += ['<link rel="alternate" hreflang="%s" href="%s">' % (l["site"]["hreflang"], BASE + l["site"]["dir"] + name) for l in langs]
+    head.append('<link rel="alternate" hreflang="x-default" href="%s">' % (BASE + name))
     picture = BASE + stamp(files, "og-%s.png" % lang["code"])
-    head += ['<meta property="og:%s" content="%s">' % (k, esc(v)) for k, v in (("type", "website"), ("site_name", "ZigRouter"), ("url", url), ("title", t["title"]),
-             ("description", t["desc"]), ("image", picture), ("image:width", "1200"), ("image:height", "630"), ("locale", lang["site"]["og"]))]
+    head += ['<meta property="og:%s" content="%s">' % (k, esc(v)) for k, v in (("type", "website"), ("site_name", "ZigRouter"), ("url", url), ("title", title),
+             ("description", desc), ("image", picture), ("image:width", "1200"), ("image:height", "630"), ("locale", lang["site"]["og"]))]
     head.append('<meta name="twitter:card" content="summary_large_image">')
-    if not lang["site"]["dir"]:  # the first visit goes to the visitor's language
+    if not lang["site"]["dir"] and not name:  # the first visit goes to the visitor's language
         rules = [[m, l["code"], l["site"]["dir"]] for l in langs for m in l["match"]]
         head.append("<script>(function(){try{if(localStorage.getItem('zigrouter-install-language'))return;var t=(navigator.languages&&navigator.languages[0]||navigator.language||'').toLowerCase(),r=%s;"
                     "for(var i=0;i<r.length;i++)if(t===r[i][0]||t.indexOf(r[i][0]+'-')===0){location.replace(r[i][2]+location.hash);return}}catch(e){}})()</script>" % json.dumps(rules, separators=(",", ":")))
+    foot = [link(REPO, T("foot.src")), link(REPO + "/blob/main/LICENSE", T("foot.lic")), link(REPO + "/tree/main/zigbee2mqtt", T("foot.z2m")), link(REPO + "/issues", T("foot.bug")),
+            link("./" if name else "privacy/", T("foot.pv"))]
+    bar = scripts = ""
+    if GA_ID:
+        foot.append(choice(t, " hidden"))
+        # In a template, so that search engines and link previews never see it.
+        bar = """<template id="consent-bar"><div class="consent" role="region" aria-label="%s" data-nosnippet>
+<p>%s <a href="%s#website">%s</a></p>
+<div><button type="button" class="b plain" data-consent="denied">%s</button><button type="button" class="b plain" data-consent="granted">%s</button></div>
+</div></template>
+""" % (T("ga.label"), T("ga.text"), "" if name else "privacy/", T("foot.pv"), T("ga.no"), T("ga.yes"))
+        scripts = '<script src="%s%s" data-id="%s" data-host="%s" data-lang="%s" data-page="%s"></script>\n' % (
+            up, stamp(files, "analytics.js"), GA_ID, BASE.split("/")[2], lang["html"], name.strip("/") or "home")
     return """<!DOCTYPE html>
 <html lang="%(html)s" class="%(code)s">
 <head>
@@ -188,12 +205,57 @@ def page(lang, langs, t, files, version):
 <body style="--font:%(font)s">
 <a class="skip" href="#main">%(skip)s</a>
 <header class="top"><div class="in">
-<a class="name" href="./"><img src="%(up)s%(icon)s" alt="" width="30" height="30">ZigRouter</a>
-<nav><a href="#fit">%(n_fit)s</a><a href="#try">%(n_try)s</a><a href="%(up)sinstall/">%(n_ins)s</a><a href="%(repo)s">GitHub</a></nav>
+<a class="name" href="%(home)s"><img src="%(up)s%(icon)s" alt="" width="30" height="30">ZigRouter</a>
+<nav><a href="%(there)s#fit">%(n_fit)s</a><a href="%(there)s#try">%(n_try)s</a><a href="%(up)sinstall/">%(n_ins)s</a><a href="%(repo)s">GitHub</a></nav>
 <nav class="langs" aria-label="%(n_lang)s">%(others)s</nav>
 </div></header>
 <main id="main">
-<section class="hero"><div class="in">
+%(main)s
+</main>
+<footer><div class="in"><p class="lk">%(foot)s</p><p>%(foot_tm)s</p></div></footer>
+%(bar)s%(scripts)s<script src="%(up)s%(js)s"></script>
+</body>
+</html>
+""" % {
+        "html": lang["html"], "code": lang["code"], "mark": MARK, "title": esc(title), "desc": esc(desc), "head": "\n".join(head), "up": up, "repo": REPO,
+        "icon": stamp(files, "icon.svg"), "css": stamp(files, "site.css"), "js": stamp(files, "site.js"), "font": esc(lang["font"]), "skip": T("skip"),
+        "home": home or "./", "there": home, "n_fit": T("nav.fit"), "n_try": T("nav.try"), "n_ins": T("nav.install"), "n_lang": T("nav.lang"), "others": others,
+        "main": main, "foot": "".join(foot), "foot_tm": T("foot.tm"), "bar": bar, "scripts": scripts,
+    }
+
+
+def privacy(lang, langs, t, files):
+    """What the router and the website send. The question about analytics
+    leads to #website."""
+    def rich(k):
+        s = esc(t[k].replace("{yes}", t["ga.yes"]))
+        s = re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", s)
+        return re.sub(r"`(.+?)`", r"<code>\1</code>", s).replace("{choice}", choice(t))
+
+    ps = lambda *keys: "".join("<p>%s</p>" % rich(k) for k in keys)
+    ul = lambda *keys: "<ul>%s</ul>" % "".join("<li>%s</li>" % rich(k) for k in keys)
+    ga = ps("pv.s3") + ul("pv.s4", "pv.s5", "pv.s6") + ps("pv.s7") + '<p><a href="https://policies.google.com/technologies/partner-sites">%s</a></p>' % esc(t["pv.google"])
+    main = """<div class="in doc">
+<h1>%s</h1><p class="when">%s</p><p class="lead">%s</p>
+<h2>%s</h2>%s
+<h2 id="website">%s</h2>%s%s%s
+<h2>%s</h2>%s<p><a href="%s/issues">%s</a></p>
+</div>""" % (esc(t["pv.h1"]), esc(t["pv.date"]), esc(t["pv.lead"]), esc(t["pv.rh"]), ps("pv.r1", "pv.r2", "pv.r3"),
+             esc(t["pv.sh"]), ps("pv.s0", "pv.s1", "pv.s2"), ga if GA_ID else "", ps("pv.s8"), esc(t["pv.eh"]), ps("pv.e"), REPO, esc(t["foot.bug"]))
+    return frame(lang, langs, t, files, "privacy/", t["pv.title"], t["pv.desc"], main)
+
+
+def page(lang, langs, t, files, version):
+    up = "../" * lang["site"]["dir"].count("/")
+    T = lambda k, **v: esc(t[k].format(**v) if v else t[k])
+    items = lambda tag, cls, keys, more=lambda k: "": "<%s class=\"%s\">%s</%s>" % (
+        tag, cls, "".join("<li><h3>%s</h3>%s<p>%s</p></li>" % (T(k), more(k), T(k + "p")) for k in keys), tag)
+    n = len(DEVICES)
+    radios = "".join('<input type="radio" name="at" id="at-%s" value="%s"%s>' % (s, s, " checked" if s == "landing" else "") for s in STATES)
+    labels = "".join('<label for="at-%s">%s</label>' % (s, T("at." + s)) for s in STATES)
+    says = "".join('<span class="at-%s">%s</span>' % (s, T("say." + s, n=len(reached(s)), all=n)) for s in STATES)
+    fit = "".join('<li class="%s"><h3>%s</h3><p class="v">%s</p><p>%s</p></li>' % (c, T("fit.%d" % i), T("fit.%dv" % i), T("fit.%dp" % i)) for i, c in ((1, "yes"), (2, "yes"), (3, "no"), (4, "no")))
+    return frame(lang, langs, t, files, "", t["title"], t["desc"], """<section class="hero"><div class="in">
 <div class="say"><h1>%(h1)s</h1><p class="lead">%(lead)s</p>
 <p class="go"><a class="b" href="%(up)sinstall/">%(go_ins)s</a><a class="b plain" href="#try">%(go_try)s</a></p></div>
 <fieldset class="place"><legend>%(house_q)s</legend>%(radios)s
@@ -213,16 +275,8 @@ def page(lang, langs, t, files, version):
 <p class="go"><a class="b" href="%(up)sinstall/">%(ins_go)s</a><a class="b plain" href="%(repo)s/releases">%(ins_files)s</a></p></div></section>
 <section id="updates"><div class="in"><h2>%(up_h)s</h2><p class="lead">%(up_p)s</p>%(ups)s</div></section>
 <section id="untried"><div class="in open"><h2>%(not_h)s</h2><p>%(not_p)s</p><ul>%(nots)s</ul>
-<p><a href="%(repo)s/issues">%(not_go)s</a></p></div></section>
-</main>
-<footer><div class="in"><p class="lk">%(foot)s</p><p>%(foot_tm)s</p></div></footer>
-<script src="%(up)s%(js)s"></script>
-</body>
-</html>
-""" % {
-        "html": lang["html"], "code": lang["code"], "mark": MARK, "title": T("title"), "desc": T("desc"), "head": "\n".join(head), "up": up, "repo": REPO,
-        "icon": stamp(files, "icon.svg"), "css": stamp(files, "site.css"), "js": stamp(files, "site.js"), "font": esc(lang["font"]), "skip": T("skip"),
-        "n_fit": T("nav.fit"), "n_try": T("nav.try"), "n_ins": T("nav.install"), "n_lang": T("nav.lang"), "others": others,
+<p><a href="%(repo)s/issues">%(not_go)s</a></p></div></section>""" % {
+        "code": lang["code"], "up": up, "repo": REPO,
         "h1": T("h1").replace("\n", "<br>"), "lead": T("lead"), "go_ins": T("go.install"), "go_try": T("go.try"),
         "house_q": T("house.q"), "radios": radios, "labels": labels, "house": house(t["house.alt"], t["house.coord"]), "says": says, "house_note": T("house.note"),
         "fit_h": T("fit.h"), "fit_p": T("fit.p"), "fit": fit, "fit_net": T("fit.net"),
@@ -232,9 +286,7 @@ def page(lang, langs, t, files, version):
         "ins_files": T("ins.files") + (" (%s)" % version if version else ""),
         "up_h": T("up.h"), "up_p": T("up.p"), "ups": items("ul", "feats pairs", ["up.%d" % i for i in range(1, 5)]),
         "not_h": T("not.h"), "not_p": T("not.p"), "nots": "".join("<li>%s</li>" % T("not.%d" % i) for i in range(1, 5)), "not_go": T("not.go"),
-        "foot": "".join((out(REPO, T("foot.src")), out(REPO + "/blob/main/LICENSE", T("foot.lic")), out(REPO + "/tree/main/zigbee2mqtt", T("foot.z2m")), out(REPO + "/issues", T("foot.bug")))),
-        "foot_tm": T("foot.tm"),
-    }
+    })
 
 
 def demo(langs, texts, files, version, quick):
@@ -255,7 +307,7 @@ def build(out, at=None, installer=True, quick=False):
     if langs[0]["code"] != default or langs[0]["site"]["dir"]:
         fail("i18n/languages.json: the default language comes first, at the top of the site")
     texts = words(langs, texts)
-    asked = set(re.findall(r'"((?:nav|go|house|at|say|fit|try|feat|ins|up|not|foot|demo)\.(?!js\b)\w+|title|desc|h1|lead|skip)"', Path(__file__).read_text(encoding="utf-8")))
+    asked = set(re.findall(r'"((?:nav|go|house|at|say|fit|try|feat|ins|up|not|foot|ga|pv|demo)\.(?!js\b)\w+|title|desc|h1|lead|skip)"', Path(__file__).read_text(encoding="utf-8")))
     asked |= {"%s.%d%s" % (a, i, b) for a, n, bs in (("fit", 4, ("", "v", "p")), ("try", 4, ("", "p")), ("feat", 6, ("", "p")), ("ins", 3, ("", "p")), ("up", 4, ("", "p")), ("not", 4, ("",))) for i in range(1, n + 1) for b in bs}
     asked |= {a + "." + s for s in STATES for a in ("at", "say")}
     if asked != set(texts[default]):
@@ -267,12 +319,13 @@ def build(out, at=None, installer=True, quick=False):
         shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)
     version = build_installer.build(out / "install", at, site=True) if installer else ""
-    files = {"assets/" + n: (SRC / n).read_bytes() for n in ("icon.svg", "site.css", "site.js", "demo.js")}
+    files = {"assets/" + n: (SRC / n).read_bytes() for n in ("icon.svg", "site.css", "site.js", "analytics.js", "demo.js")}
     files.update({"assets/og-%s.png" % l["code"]: (SRC / "og" / (l["code"] + ".png")).read_bytes() for l in langs})
     for l in langs:
         files[l["site"]["dir"] + "index.html"] = page(l, langs, texts[l["code"]], files, version).encode()
+        files[l["site"]["dir"] + "privacy/index.html"] = privacy(l, langs, texts[l["code"]], files).encode()
     files["demo/index.html"] = demo(langs, texts, files, version, quick)
-    pages = [BASE + l["site"]["dir"] for l in langs] + [BASE + "install/"]
+    pages = [BASE + l["site"]["dir"] + n for n in ("", "privacy/") for l in langs] + [BASE + "install/"]
     files["sitemap.xml"] = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n%s</urlset>\n' % "".join("<url><loc>%s</loc></url>\n" % p for p in pages)).encode()
     files["robots.txt"] = ("User-agent: *\nAllow: /\n\nSitemap: %ssitemap.xml\n" % BASE).encode()
     for name, data in files.items():

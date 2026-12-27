@@ -84,6 +84,8 @@ The images are written to `~/esp/build/zigrouter/build/release/`, as `.bin` and 
 2. Tag that commit with the version and push the tag. [`release.yml`](.github/workflows/release.yml) tests, builds, signs and publishes it: the files as a GitHub release, and the image with the lists bridges read (`update.json`, `beta.json`) on the branch `updates`.
 3. [`pages.yml`](.github/workflows/pages.yml) then builds the website with the newest release in its installer.
 
+The website counts visits with Google Analytics, but only after a visitor allows it and only on its own address; the installer and the router's page have none. What is counted is on its privacy page, so a new event goes there in the same change.
+
 Bridges read the branch through GitHub's API and not the release or the website, because those come from servers that don't agree to TLS records small enough for an ESP8266. A published version is never replaced; a mistake gets the next number. A fork needs its own key (`tools/sign.py`, the secret `ZR_SIGNING_KEY_RSA3072`) and its own addresses in `src/zr_ota.cpp` and `tools/release.py`.
 
 ## Licence

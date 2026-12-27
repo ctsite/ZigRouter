@@ -131,6 +131,32 @@ footer .lk { display: flex; flex-wrap: wrap; gap: 0 26px; margin-bottom: 14px; m
 footer a { display: inline-flex; align-items: center; min-height: 44px; color: #E3F2ED; }
 footer :focus-visible { outline-color: var(--lamp); }
 
+.again { min-height: 44px; padding: 0; border: 0; background: none; color: var(--go); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.doc .again { min-height: 0; }
+footer .again { color: #E3F2ED; }
+[hidden] { display: none; }
+
+/* The privacy page. */
+.in.doc { padding-top: 56px; padding-bottom: 84px; }
+.doc h1 { color: var(--ink); }
+.doc h2 { margin-top: 52px; font-size: 27px; }
+.doc p { margin-top: 16px; }
+.doc .when { color: var(--sub); font-size: 15px; }
+.doc ul { margin-top: 14px; padding-left: 1.3em; list-style: disc; }
+.doc li { max-width: 42em; margin-top: 8px; }
+.doc strong { font-weight: 650; }
+.doc code { font-size: .92em; }
+
+/* The question about analytics. Fixed, so nothing moves when it comes or goes;
+   analytics.js sets --consent to its height, and the page ends clear of it. */
+.consent { position: fixed; z-index: 5; left: 0; right: 0; bottom: 0; padding: 16px 20px calc(16px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--rule); box-shadow: 0 -4px 24px rgba(0, 40, 30, .16); font-size: 15px; line-height: 1.6; }
+.consent div { display: flex; gap: 10px; margin-top: 12px; }
+.consent .b { flex: 1; justify-content: center; min-height: 44px; padding: 8px 12px; font-size: 16px; font-family: inherit; border: 0; cursor: pointer; }
+.asks body { padding-bottom: var(--consent, 0); }
+.asks { scroll-padding-bottom: var(--consent, 0); }
+@media (min-width: 720px) { .consent { left: 20px; right: auto; bottom: 20px; width: 440px; padding: 18px 20px; border: 1px solid var(--rule); border-radius: 14px; box-shadow: 0 10px 36px rgba(0, 40, 30, .24); } }
+@media print { .consent { display: none; } }
+
 @media (max-width: 960px) {
   .hero .in { grid-template-columns: minmax(0, 1fr); gap: 44px; padding-bottom: 56px; }
   .place { max-width: 640px; }

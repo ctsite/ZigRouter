@@ -1,8 +1,38 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// The house, the language and the demo. The page works without this.
+// The house, the language and the demo, and what is counted once a visitor
+// allowed analytics. The pages work without this.
 (() => {
-  const $ = s => document.querySelector(s), radio = s => $('#at-' + s), place = $('.place');
+  const $ = s => document.querySelector(s), all = s => document.querySelectorAll(s);
+  // Does nothing unless analytics.js has a yes. Every event is on the privacy
+  // page (pv.s* in i18n/site/).
+  const track = (name, params) => { if (window.zrTrack) window.zrTrack(name, params); };
 
+  // The installer looks at the same place, so it opens in the same language.
+  const keep = code => { try { localStorage.setItem('zigrouter-install-language', code); } catch (e) { /* not kept then */ } };
+  all('[data-lang]').forEach(a => a.addEventListener('click', () => {
+    keep(a.dataset.lang);
+    if (!a.hasAttribute('aria-current')) track('lang_switch', { to_lang: a.lang });
+  }));
+  all('a[href$="install/"]').forEach(a => a.addEventListener('click', () => keep(document.documentElement.className)));
+
+  // Which kind of place a link leads to, never its address.
+  const PROJECT = 'https://github.com/ctsite/ZigRouter';
+  const kind = a => {
+    if (/\/install\/$/.test(a.pathname) && a.host === location.host) return 'install';
+    if (!a.href.startsWith(PROJECT)) return '';
+    const path = a.href.slice(PROJECT.length);
+    return /^\/releases/.test(path) ? 'releases' : /^\/issues/.test(path) ? 'issues' : 'github';
+  };
+  for (const type of ['click', 'auxclick']) {
+    document.addEventListener(type, e => {
+      const a = e.button < 2 && e.target.closest('a[href]'), target = a && kind(a);
+      if (target) track('link_click', { target });
+    });
+  }
+
+  const place = $('.place'), frame = $('#demo');
+  if (!place) return;  // the privacy page has neither the house nor the demo
+  const radio = s => $('#at-' + s);
   // An outlet in the drawing does what its button above does.
   place.querySelectorAll('.outlet').forEach(o => o.addEventListener('click', () => { radio(o.dataset.at).checked = true; }));
   // On arrival the house is dark for a moment, then ZigRouter goes in halfway.
@@ -17,10 +47,10 @@
     }, 1300);
   } else place.classList.add('moves');
 
-  // The installer looks at the same place, so it opens in the same language.
-  const keep = code => { try { localStorage.setItem('zigrouter-install-language', code); } catch (e) { /* not kept then */ } };
-  document.querySelectorAll('[data-lang]').forEach(a => a.addEventListener('click', () => keep(a.dataset.lang)));
-  document.querySelectorAll('a[href$="install/"]').forEach(a => a.addEventListener('click', () => keep(document.documentElement.className)));
-
-  $('#again').addEventListener('click', () => { const f = $('#demo'); f.src = f.src; });
+  $('#again').addEventListener('click', () => { frame.src = frame.src; });
+  // That somebody tried the demo, once for each visit, not what they did.
+  let used = false;
+  const watch = () => frame.contentWindow.addEventListener('pointerdown', () => { if (!used) track('demo_use'); used = true; });
+  frame.addEventListener('load', watch);
+  watch();
 })();
