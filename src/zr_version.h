@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Which of two versions is the newer one: 0.7.0, or a beta of it, 0.7.0-beta.1.
+// beta.0 is never released: a candidate to try before the first one.
 #pragma once
 #include <stdio.h>
 #include <string.h>
 
 struct Version {
-  unsigned part[3] = {0, 0, 0}, beta = 0;  // beta: 0 for the release itself
+  unsigned part[3] = {0, 0, 0}, beta = 0;  // beta: its number and 1, or 0 for the release itself
 };
 
 // Only what is written like that, to its last character.
@@ -16,7 +17,9 @@ inline bool version_read(const char *text, Version *v) {
   text += end;
   if (!*text) return true;
   end = 0;
-  return sscanf(text, "-beta.%3u%n", &v->beta, &end) == 1 && end && !text[end] && v->beta;
+  if (sscanf(text, "-beta.%3u%n", &v->beta, &end) != 1 || !end || text[end]) return false;
+  v->beta++;
+  return true;
 }
 
 // A release comes after all of its betas, and beta.10 after beta.9.

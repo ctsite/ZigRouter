@@ -1,0 +1,77 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Pages
+
+# Builds the website (tools/build_site.py) with the web installer for the
+# newest release and the demo of the router's page, and deploys it to GitHub
+# Pages (its source is set to GitHub Actions). A release published by
+# release.yml can't start other workflows, so this one follows that workflow's
+# end. Before the first release there is nothing to install, and no site.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'site/**'
+      - 'installer/**'
+      - 'web/**'
+      - 'i18n/**'
+      - 'certs/signing_key_public.pem'
+      - 'tools/build_*.py'
+      - 'tools/efr32_xmodem.py'
+      - 'tools/shrink_page.mjs'
+      - 'tools/sign.py'
+      - '.github/workflows/pages.yml'
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      released: ${{ steps.released.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: The newest release
+        id: released
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '[.[] | select((.prerelease or .draft) | not) | .tag_name] | .[0] // empty')
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "${version:-No release yet: nothing to deploy}"
+      - name: Website, installer and demo
+        if: steps.released.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 tools/build_site.py --out _site
+      - uses: actions/upload-pages-artifact@v5
+        if: steps.released.outputs.version
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    if: needs.build.outputs.released
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -1,0 +1,42 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Tests
+
+# What needs no router: for ci.yml and release.yml.
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  host:
+    name: Router logic
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: ArduinoJson, at the version platformio.ini names
+        run: |
+          version=$(sed -n 's/.*bblanchon\/ArduinoJson@//p' platformio.ini)
+          git clone -q --depth 1 --branch "v$version" https://github.com/bblanchon/ArduinoJson.git "$RUNNER_TEMP/ArduinoJson"
+      - run: test/host/run.sh
+        env:
+          ARDUINOJSON: ${{ runner.temp }}/ArduinoJson/src
+          OPENSSL: /usr
+
+  web:
+    name: Web page and site
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: The router's page (fails above 64 KB gzipped, and on texts that differ between languages)
+        run: python3 tools/build_web.py --strict --out "$RUNNER_TEMP/web"
+      - name: The website, without the installer
+        run: python3 tools/build_site.py --no-installer --out "$RUNNER_TEMP/site"

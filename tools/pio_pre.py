@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # PlatformIO pre-build script: the firmware version, and the web page and the
 # project's public key and the update server's roots as generated headers in
-# the build directory (never in the source tree). Only tools/release.py says ZR_RELEASE, and signs what comes
-# out; every other build knows that it isn't an official one.
+# the build directory (never in the source tree). ZR_RELEASE is for
+# tools/release.py, which signs what comes out; every other build knows that it
+# isn't an official one.
 import base64
 import hashlib
 import os
@@ -18,7 +19,7 @@ gen = Path(env.subst("$PROJECT_BUILD_DIR")) / "generated"  # noqa: F821
 
 version = (root / "version.txt").read_text().strip()
 try:
-    sha = subprocess.run(["git", "-C", str(root), "rev-parse", "--short", "HEAD"],
+    sha = subprocess.run(["git", "-C", str(root), "rev-parse", "--short=7", "HEAD"],
                          capture_output=True, text=True, check=True).stdout.strip()
     dirty = subprocess.run(["git", "-C", str(root), "status", "--porcelain", "--untracked-files=no"],
                            capture_output=True, text=True, check=True).stdout.strip()

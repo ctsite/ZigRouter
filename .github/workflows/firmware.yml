@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Firmware
+
+# Builds the image, unsigned, for ci.yml and release.yml. What PlatformIO
+# downloads runs here, so this job has no key and may write nothing.
+on:
+  workflow_call:
+    inputs:
+      release:
+        description: An image to sign, which calls itself official
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: pip install platformio==6.2.0
+      - name: Build (fails when the image or the page is too large)
+        env:
+          ZR_RELEASE: ${{ inputs.release && '1' || '' }}
+        run: pio run
+      - uses: actions/upload-artifact@v7
+        with:
+          name: firmware
+          path: ~/esp/build/zigrouter/build/zbbridge/firmware.bin
+          if-no-files-found: error
+          retention-days: 7
