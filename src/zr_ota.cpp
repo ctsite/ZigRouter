@@ -145,9 +145,10 @@ static void fail(const char *why) {
 bool ota_has_beta() { return sizeof(ZR_OTA_BETA_FEED) > 1; }
 static bool on_beta() { return ota_has_beta() && settings_beta(); }
 
-// GitHub ends an answer that takes longer than some 30 s, and an image takes
-// this chip about as long. So a download goes on from where it was cut off, on
-// a new connection. The checksum and the signature cover the whole file.
+// GitHub may close the connection before a slow reader has everything: seen
+// after 17 to 64 s, with 85 to 99% of an image received. So a download goes on
+// from where it was cut off, on a new connection. The checksum and the
+// signature cover the whole file.
 static bool go_on() {
   if (state != State::Downloading || !received) return false;
   idle_parts = received > part_from ? 0 : idle_parts + 1;

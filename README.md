@@ -8,15 +8,13 @@ It is only a router. Your coordinator stays what it is; ZigRouter doesn't replac
 
 ## Status
 
-As of 0.6.1 it runs on two bridges, both installed over Tasmota and both updated from their own page since. One of them relayed for more than a day at a time, in a network of some 50 devices.
+As of 0.7.0 it runs on two bridges, both installed over Tasmota and both updated from their own page since. One of them relayed for more than a day at a time, in a network of some 50 devices.
 
 | | |
 |---|---|
-| Works on a bridge | Installing over Tasmota with its Wi-Fi network kept, joining and leaving a Zigbee network, reports to the coordinator, the ping, the map, device names from a Tasmota coordinator, updates |
+| Works on a bridge | Installing over Tasmota with its Wi-Fi network kept, joining and leaving a Zigbee network, reports to the coordinator, the ping, the map, device names from a Tasmota coordinator, updates from GitHub on both channels |
 | Tried on a computer only | The Zigbee2MQTT converter and extension, installing over a cable |
-| Not tried yet | Updates from GitHub (so far they came from another server), installing a signed file (0.6.0 or newer) through Tasmota, going back to Tasmota |
-
-**There are no releases here yet.** Until there are, [build it yourself](#building). The update check asks GitHub, which has nothing to offer until then, so it says that the answer isn't a release.
+| Not tried yet | Installing a signed file (0.6.0 or newer) through Tasmota, going back to Tasmota |
 
 ## Hardware
 
