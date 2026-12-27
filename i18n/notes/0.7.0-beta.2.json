@@ -1,0 +1,20 @@
+{
+  "en": [
+    "Updates come from GitHub, so they work wherever there is internet access",
+    "A download that is cut off goes on where it stopped",
+    "A Beta channel on the Settings page offers new versions earlier",
+    "Settings is now the last tab, after Logs"
+  ],
+  "zh-Hant": [
+    "更新改從 GitHub 下載，只要能上網就能更新",
+    "下載中斷時，會從中斷的地方繼續",
+    "設定頁可以選擇測試版通道，提早拿到新版本",
+    "「設定」移到分頁列最右邊，在「紀錄」之後"
+  ],
+  "ja": [
+    "アップデートは GitHub から届き、インターネットにつながっていれば更新できます",
+    "ダウンロードが途切れても、その続きから再開します",
+    "設定ページのベータ版チャンネルで、新しいバージョンを早く試せます",
+    "「設定」タブが「ログ」の右、いちばん端に移りました"
+  ]
+}
