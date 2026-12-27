@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Build the project's website: a folder for any https host.
+
+  python3 tools/build_site.py [--out DIR] [--serve [PORT]]
+  python3 tools/build_site.py --no-installer     without a release, for tests
+  python3 tools/build_site.py --from DIR         with a candidate of tools/release.py
+  python3 tools/build_site.py --og               draw the link previews again
+
+One page for each language of i18n/languages.json, from the texts in
+i18n/site/ and the style and script in site/; the default language at the top,
+the others in folders of their own. Beside them:
+
+  install/    the installer, as tools/build_installer.py makes it
+  demo/       the router's own page (web/), answered by site/demo.js
+
+In the texts {ui:KEY} is a word of the router's own page (i18n/ui/), so the two
+can't drift apart, and \\n in the headline is where it breaks.
+
+--og needs Chrome, and its pictures (site/og/) are committed; draw them again
+after changing the headline or the house.
+"""
+import argparse
+import functools
+import hashlib
+import html
+import http.server
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+import build_installer  # noqa: E402
+import build_web  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+SRC = ROOT / "site"
+BASE = "https://zigrouter.ctsite.cc/"
+REPO = "https://github.com/ctsite/ZigRouter"
+MARK = "zigrouter-site"  # in every page, to know a folder made here
+CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+esc = html.escape
+
+
+def fail(text):
+    sys.exit("build_site: " + text)
+
+
+# ---------- the house ----------
+# A house cut open. What reaches what follows from the distance, with more for
+# every floor and wall between, so the drawing and its counts agree.
+W, H = 600, 520
+FLOORS = [(360, 484), (240, 360), (120, 240)]  # ground floor first: ceiling and floor
+WALLS = [[290], [215, 350], []]                # inner walls of each floor
+COORD = (200, 455)
+OUTLETS = {"kitchen": (400, 455), "landing": (318, 333), "attic": (402, 213)}
+STATES = ["none"] + list(OUTLETS)
+# name: (x, y, icon)
+DEVICES = {"lamp": (112, 393, "bulb"), "door": (82, 452, "door"), "sensor": (330, 452, "drop"), "kitchen": (440, 385, "bulb"), "bed": (130, 268, "bulb"),
+           "motion": (282, 272, "motion"), "desk": (430, 268, "bulb"), "button": (492, 330, "button"), "window": (292, 170, "door")}
+ROOMS = [("60,362 288,362 288,482 60,482", ["lamp", "door"]), ("292,362 540,362 540,482 292,482", ["sensor", "kitchen"]),
+         ("60,242 213,242 213,358 60,358", ["bed"]), ("217,242 348,242 348,358 217,358", ["motion"]), ("352,242 540,242 540,358 352,358", ["desk", "button"]),
+         ("78,238 300,86 522,238", ["window"])]
+RANGE = 255
+ICONS = {"bulb": "M-3.4 3.6a6 6 0 1 1 6.8 0V5.4h-6.8zM-2.4 8.2h4.8", "door": "M-4.5 7V-7H4.5V7M-6.5 7h13M1.8 0h.01", "drop": "M0-7C3-3 5-.6 5 2.2a5 5 0 0 1-10 0C-5-.6-3-3 0-7z",
+         "motion": "M0 6.5v-5M-4 -1.5a5.6 5.6 0 0 1 8 0M-6.6-4.4a9.4 9.4 0 0 1 13.2 0", "button": "M-6-6H6V6H-6zM0-1.6a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2z"}
+
+
+def level(p):
+    return next(i for i, (top, floor) in enumerate(FLOORS) if top <= p[1] <= floor)
+
+
+def far(a, b):
+    """How far apart two things are for a signal."""
+    la, lb = level(a), level(b)
+    walls = sum(min(a[0], b[0]) < x < max(a[0], b[0]) for x in WALLS[la]) if la == lb else 0
+    return math.dist(a, b) + 60 * abs(la - lb) + 20 * walls
+
+
+def links(state):
+    """Who talks to whom: (from, to, distance), and whether the router is on."""
+    hubs, out = [COORD], []
+    if state != "none":
+        d = far(COORD, OUTLETS[state])
+        if d <= RANGE:
+            hubs.append(OUTLETS[state])
+            out.append((OUTLETS[state], COORD, d, "hop"))
+    for name, (x, y, _) in DEVICES.items():
+        d, hub = min((far((x, y), h), h) for h in hubs)
+        if d <= RANGE:
+            out.append(((x, y), hub, d, name))
+    return out
+
+
+def reached(state):
+    return {l[3] for l in links(state)} - {"hop"}
+
+
+def house(alt, coord):
+    """The drawing with the links of every state; the style shows one."""
+    on = {s: reached(s) for s in STATES}
+    cls = lambda ok: " ".join("on-" + s for s in STATES if ok(s))
+    svg = ['<svg class="house" viewBox="0 0 %d %d" role="img" aria-label="%s">' % (W, H, esc(alt))]
+    svg.append('<path class="ground" d="M0 484h%d"/>' % W)
+    svg.append('<path class="roof" d="M26 250 300 62 574 250M452 166V96h36v95"/>')
+    for points, who in ROOMS:
+        svg.append('<polygon class="room %s" points="%s"/>' % (cls(lambda s: set(who) <= on[s]), points))
+    svg.append('<path class="walls" d="M58 230V484H542V230M58 360H542M58 240H542M290 360v82M215 240v72M350 240v72"/>')
+    for s in STATES:
+        svg.append('<g class="links at-%s">' % s)
+        for (x1, y1), (x2, y2), d, name in links(s):
+            r1, r2, n = 15 if name != "hop" else 24, 20, math.dist((x1, y1), (x2, y2))
+            ux, uy = (x2 - x1) / n, (y2 - y1) / n
+            svg.append('<path class="%s" d="M%.0f %.0fL%.0f %.0f"/>' % ("hop" if name == "hop" else "near" if d < 130 else "mid" if d < 200 else "thin",
+                                                                       x1 + ux * r1, y1 + uy * r1, x2 - ux * r2, y2 - uy * r2))
+        svg.append("</g>")
+    for name, (x, y, icon) in DEVICES.items():
+        svg.append('<g class="dev %s" transform="translate(%d %d)"><circle r="13"/><path d="%s"/></g>' % (cls(lambda s: name in on[s]), x, y, ICONS[icon]))
+    svg.append('<g class="coord" transform="translate(%d %d)"><circle r="17"/><path d="M0-3.4A3.4 3.4 0 1 0 0 3.4 3.4 3.4 0 0 0 0-3.4zM0-3.4V-9M-2.9 1.7-7.8 4.5M2.9 1.7 7.8 4.5"/><text y="51">%s</text></g>' % (*COORD, esc(coord)))
+    for s, (x, y) in OUTLETS.items():
+        svg.append('<g class="outlet" data-at="%s" transform="translate(%d %d)"><circle class="hit" r="30"/><rect x="-11" y="-11" width="22" height="22" rx="6"/><path d="M-3.6-3v6M3.6-3v6"/></g>' % (s, x, y))
+    svg.append('<g class="box"><rect x="-19" y="-19" width="38" height="38" rx="10"/><path d="M-9 3.5H9v7H-9zM-5 7h.01M-1.5 7h.01M0 3.5V-3M-3.5-6a5 5 0 0 1 7 0M-6.6-9.2a9.4 9.4 0 0 1 13.2 0"/></g></svg>')
+    return "".join(svg)
+
+
+# ---------- the pages ----------
+def words(langs, texts):
+    """The texts with the words of the router's page filled in."""
+    ui = build_web.load_i18n(None)[3]
+
+    def fill(code, s):
+        def word(m):
+            return ui[code].get(m.group(1)) or fail("%s: the router's page has no text %s" % (code, m.group(1)))
+        return re.sub(r"\{ui:([\w.]+)\}", word, s)
+    return {l["code"]: {k: fill(l["code"], v) for k, v in texts[l["code"]].items()} for l in langs}
+
+
+def stamp(files, name):
+    """An address that changes with the file, so nobody pairs new with old."""
+    return "assets/%s?v=%s" % (name, hashlib.sha256(files["assets/" + name]).hexdigest()[:10])
+
+
+def page(lang, langs, t, files, version):
+    up = "../" * lang["site"]["dir"].count("/")
+    T = lambda k, **v: esc(t[k].format(**v) if v else t[k])
+    out = lambda url, text, cls="": '<a%s href="%s">%s</a>' % (' class="%s"' % cls if cls else "", url, text)
+    items = lambda tag, cls, keys, more=lambda k: "": "<%s class=\"%s\">%s</%s>" % (
+        tag, cls, "".join("<li><h3>%s</h3>%s<p>%s</p></li>" % (T(k), more(k), T(k + "p")) for k in keys), tag)
+    n = len(DEVICES)
+    radios = "".join('<input type="radio" name="at" id="at-%s" value="%s"%s>' % (s, s, " checked" if s == "landing" else "") for s in STATES)
+    labels = "".join('<label for="at-%s">%s</label>' % (s, T("at." + s)) for s in STATES)
+    says = "".join('<span class="at-%s">%s</span>' % (s, T("say." + s, n=len(reached(s)), all=n)) for s in STATES)
+    fit = "".join('<li class="%s"><h3>%s</h3><p class="v">%s</p><p>%s</p></li>' % (c, T("fit.%d" % i), T("fit.%dv" % i), T("fit.%dp" % i)) for i, c in ((1, "yes"), (2, "yes"), (3, "no"), (4, "no")))
+    others = "".join('<a href="%s" lang="%s" hreflang="%s" data-lang="%s"%s>%s</a>' % (
+        (up + l["site"]["dir"]) or "./", l["html"], l["site"]["hreflang"], l["code"], ' aria-current="page"' if l is lang else "", esc(l["name"])) for l in langs)
+    url = BASE + lang["site"]["dir"]
+    head = ['<link rel="canonical" href="%s">' % url]
+    head += ['<link rel="alternate" hreflang="%s" href="%s">' % (l["site"]["hreflang"], BASE + l["site"]["dir"]) for l in langs]
+    head.append('<link rel="alternate" hreflang="x-default" href="%s">' % BASE)
+    picture = BASE + stamp(files, "og-%s.png" % lang["code"])
+    head += ['<meta property="og:%s" content="%s">' % (k, esc(v)) for k, v in (("type", "website"), ("site_name", "ZigRouter"), ("url", url), ("title", t["title"]),
+             ("description", t["desc"]), ("image", picture), ("image:width", "1200"), ("image:height", "630"), ("locale", lang["site"]["og"]))]
+    head.append('<meta name="twitter:card" content="summary_large_image">')
+    if not lang["site"]["dir"]:  # the first visit goes to the visitor's language
+        rules = [[m, l["code"], l["site"]["dir"]] for l in langs for m in l["match"]]
+        head.append("<script>(function(){try{if(localStorage.getItem('zigrouter-install-language'))return;var t=(navigator.languages&&navigator.languages[0]||navigator.language||'').toLowerCase(),r=%s;"
+                    "for(var i=0;i<r.length;i++)if(t===r[i][0]||t.indexOf(r[i][0]+'-')===0){location.replace(r[i][2]+location.hash);return}}catch(e){}})()</script>" % json.dumps(rules, separators=(",", ":")))
+    return """<!DOCTYPE html>
+<html lang="%(html)s" class="%(code)s">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="generator" content="%(mark)s">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#00382D">
+<title>%(title)s</title>
+<meta name="description" content="%(desc)s">
+%(head)s
+<link rel="icon" type="image/svg+xml" href="%(up)s%(icon)s">
+<link rel="stylesheet" href="%(up)s%(css)s">
+</head>
+<body style="--font:%(font)s">
+<a class="skip" href="#main">%(skip)s</a>
+<header class="top"><div class="in">
+<a class="name" href="./"><img src="%(up)s%(icon)s" alt="" width="30" height="30">ZigRouter</a>
+<nav><a href="#fit">%(n_fit)s</a><a href="#try">%(n_try)s</a><a href="%(up)sinstall/">%(n_ins)s</a><a href="%(repo)s">GitHub</a></nav>
+<nav class="langs" aria-label="%(n_lang)s">%(others)s</nav>
+</div></header>
+<main id="main">
+<section class="hero"><div class="in">
+<div class="say"><h1>%(h1)s</h1><p class="lead">%(lead)s</p>
+<p class="go"><a class="b" href="%(up)sinstall/">%(go_ins)s</a><a class="b plain" href="#try">%(go_try)s</a></p></div>
+<fieldset class="place"><legend>%(house_q)s</legend>%(radios)s
+<div class="picks">%(labels)s</div>
+%(house)s
+<p class="says" role="status">%(says)s</p><p class="note">%(house_note)s</p></fieldset>
+</div></section>
+<section id="fit"><div class="in"><h2>%(fit_h)s</h2><p class="lead">%(fit_p)s</p>
+<ul class="fit">%(fit)s</ul><p>%(fit_net)s</p></div></section>
+<section id="try" class="tint"><div class="in two">
+<div><h2>%(try_h)s</h2><p class="lead">%(try_p)s</p>%(tries)s
+<p class="more"><button type="button" id="again">%(try_again)s</button><a href="%(up)sdemo/?l=%(code)s" target="_blank" rel="noopener">%(try_open)s</a></p></div>
+<div class="phone"><iframe id="demo" src="%(up)sdemo/?l=%(code)s" title="%(try_frame)s" loading="lazy"></iframe></div>
+</div></section>
+<section><div class="in"><h2>%(feat_h)s</h2>%(feats)s</div></section>
+<section id="install" class="tint"><div class="in"><h2>%(ins_h)s</h2><p class="lead">%(ins_p)s</p>%(steps)s
+<p class="go"><a class="b" href="%(up)sinstall/">%(ins_go)s</a><a class="b plain" href="%(repo)s/releases">%(ins_files)s</a></p></div></section>
+<section id="updates"><div class="in"><h2>%(up_h)s</h2><p class="lead">%(up_p)s</p>%(ups)s</div></section>
+<section id="untried"><div class="in open"><h2>%(not_h)s</h2><p>%(not_p)s</p><ul>%(nots)s</ul>
+<p><a href="%(repo)s/issues">%(not_go)s</a></p></div></section>
+</main>
+<footer><div class="in"><p class="lk">%(foot)s</p><p>%(foot_tm)s</p></div></footer>
+<script src="%(up)s%(js)s"></script>
+</body>
+</html>
+""" % {
+        "html": lang["html"], "code": lang["code"], "mark": MARK, "title": T("title"), "desc": T("desc"), "head": "\n".join(head), "up": up, "repo": REPO,
+        "icon": stamp(files, "icon.svg"), "css": stamp(files, "site.css"), "js": stamp(files, "site.js"), "font": esc(lang["font"]), "skip": T("skip"),
+        "n_fit": T("nav.fit"), "n_try": T("nav.try"), "n_ins": T("nav.install"), "n_lang": T("nav.lang"), "others": others,
+        "h1": T("h1").replace("\n", "<br>"), "lead": T("lead"), "go_ins": T("go.install"), "go_try": T("go.try"),
+        "house_q": T("house.q"), "radios": radios, "labels": labels, "house": house(t["house.alt"], t["house.coord"]), "says": says, "house_note": T("house.note"),
+        "fit_h": T("fit.h"), "fit_p": T("fit.p"), "fit": fit, "fit_net": T("fit.net"),
+        "try_h": T("try.h"), "try_p": T("try.p"), "tries": items("ul", "tries", ["try.%d" % i for i in range(1, 5)]), "try_again": T("try.again"), "try_open": T("try.open"), "try_frame": T("try.frame"),
+        "feat_h": T("feat.h"), "feats": items("ul", "feats", ["feat.%d" % i for i in range(1, 7)]),
+        "ins_h": T("ins.h"), "ins_p": T("ins.p"), "steps": items("ol", "steps", ["ins.%d" % i for i in range(1, 4)]), "ins_go": T("ins.go"),
+        "ins_files": T("ins.files") + (" (%s)" % version if version else ""),
+        "up_h": T("up.h"), "up_p": T("up.p"), "ups": items("ul", "feats pairs", ["up.%d" % i for i in range(1, 5)]),
+        "not_h": T("not.h"), "not_p": T("not.p"), "nots": "".join("<li>%s</li>" % T("not.%d" % i) for i in range(1, 5)), "not_go": T("not.go"),
+        "foot": "".join((out(REPO, T("foot.src")), out(REPO + "/blob/main/LICENSE", T("foot.lic")), out(REPO + "/tree/main/zigbee2mqtt", T("foot.z2m")), out(REPO + "/issues", T("foot.bug")))),
+        "foot_tm": T("foot.tm"),
+    }
+
+
+def demo(langs, texts, files, version, quick):
+    """The router's page with a made-up router in front of its script."""
+    raw, _ = build_web.build(None, quick=quick)
+    facts = {"version": version or (ROOT / "version.txt").read_text().strip(),
+             "langs": {l["code"]: {"net": texts[l["code"]]["demo.net"], "names": texts[l["code"]]["demo.names"].split("|")} for l in langs}}
+    first = '<meta name="robots" content="noindex"><script>window.ZR_DEMO=%s</script><script src="../%s"></script>' % (
+        json.dumps(facts, ensure_ascii=False).replace("</", "<\\/"), stamp(files, "demo.js"))
+    text = raw.decode()
+    if text.count("<title>") != 1:
+        fail("web/src/index.html needs one <title>")
+    return text.replace("<title>", first + "<title>").encode()
+
+
+def build(out, at=None, installer=True, quick=False):
+    reg, default, langs, texts = build_web.load_i18n(None, "site")
+    if langs[0]["code"] != default or langs[0]["site"]["dir"]:
+        fail("i18n/languages.json: the default language comes first, at the top of the site")
+    texts = words(langs, texts)
+    asked = set(re.findall(r'"((?:nav|go|house|at|say|fit|try|feat|ins|up|not|foot|demo)\.(?!js\b)\w+|title|desc|h1|lead|skip)"', Path(__file__).read_text(encoding="utf-8")))
+    asked |= {"%s.%d%s" % (a, i, b) for a, n, bs in (("fit", 4, ("", "v", "p")), ("try", 4, ("", "p")), ("feat", 6, ("", "p")), ("ins", 3, ("", "p")), ("up", 4, ("", "p")), ("not", 4, ("",))) for i in range(1, n + 1) for b in bs}
+    asked |= {a + "." + s for s in STATES for a in ("at", "say")}
+    if asked != set(texts[default]):
+        fail("texts asked for and those there are differ: %s" % sorted(asked ^ set(texts[default])))
+
+    if out.exists() and any(out.iterdir()):
+        if not (out / "index.html").exists() or MARK.encode() not in (out / "index.html").read_bytes():
+            fail("%s isn't a site made here; not replacing it" % out)
+        shutil.rmtree(out)
+    out.mkdir(parents=True, exist_ok=True)
+    version = build_installer.build(out / "install", at, site=True) if installer else ""
+    files = {"assets/" + n: (SRC / n).read_bytes() for n in ("icon.svg", "site.css", "site.js", "demo.js")}
+    files.update({"assets/og-%s.png" % l["code"]: (SRC / "og" / (l["code"] + ".png")).read_bytes() for l in langs})
+    for l in langs:
+        files[l["site"]["dir"] + "index.html"] = page(l, langs, texts[l["code"]], files, version).encode()
+    files["demo/index.html"] = demo(langs, texts, files, version, quick)
+    pages = [BASE + l["site"]["dir"] for l in langs] + [BASE + "install/"]
+    files["sitemap.xml"] = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n%s</urlset>\n' % "".join("<url><loc>%s</loc></url>\n" % p for p in pages)).encode()
+    files["robots.txt"] = ("User-agent: *\nAllow: /\n\nSitemap: %ssitemap.xml\n" % BASE).encode()
+    for name, data in files.items():
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
+        (out / name).write_bytes(data)
+    print("site%s in %s" % (" with ZigRouter " + version if version else " without the installer", out))
+
+
+def draw_previews():
+    """1200 by 630, as links to the site show it."""
+    _, _, langs, texts = build_web.load_i18n(None, "site")
+    css = (SRC / "site.css").read_text(encoding="utf-8")
+    (SRC / "og").mkdir(exist_ok=True)
+    for l in langs:
+        t = texts[l["code"]]
+        body = """<!DOCTYPE html><html lang="%s" class="%s"><meta charset="utf-8"><style>%s
+body{width:1200px;height:630px;overflow:hidden}.hero{height:630px}.og{display:flex;align-items:center;gap:36px;height:630px;padding:0 24px 0 64px}
+.og .say{flex:1}.og h1{font-size:%dpx;margin:26px 0 0}.og .name{display:flex;align-items:center;gap:14px;font-size:30px;font-weight:700;color:#fff}.og .place{width:590px;flex:none}.og .place>*:not(svg){display:none}</style>
+<body style="--font:%s"><section class="hero"><div class="og"><div class="say"><div class="name"><img src="%s" width="48" height="48">ZigRouter</div><h1>%s</h1></div><div class="place"><input type="radio" id="at-landing" checked>%s</div></div></section>""" % (
+            l["html"], l["code"], css, 52 if l["code"] == "en" else 50, esc(l["font"]), (SRC / "icon.svg").as_uri(), esc(t["h1"]).replace("\n", "<br>"), house(t["house.alt"], t["house.coord"]))
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "og.html").write_text(body, encoding="utf-8")
+            subprocess.run([CHROME, "--headless", "--hide-scrollbars", "--force-device-scale-factor=1", "--window-size=1200,630", "--user-data-dir=" + tmp + "/profile",
+                            "--screenshot=" + str(SRC / "og" / (l["code"] + ".png")), (Path(tmp) / "og.html").as_uri()], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60)
+        print("site/og/%s.png" % l["code"])
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("--out", type=Path, default=build_installer.BUILD / "site")
+    p.add_argument("--from", type=Path, metavar="DIR", dest="at")
+    p.add_argument("--no-installer", action="store_true")
+    p.add_argument("--quick", action="store_true", help="the demo without zopfli")
+    p.add_argument("--serve", nargs="?", type=int, const=8035, metavar="PORT")
+    p.add_argument("--og", action="store_true")
+    a = p.parse_args()
+    if a.og:
+        return draw_previews()
+    build(a.out, a.at, not a.no_installer, a.quick)
+    if a.serve:
+        print("http://localhost:%d  (Ctrl-C ends it)" % a.serve)
+        try:
+            http.server.ThreadingHTTPServer(("127.0.0.1", a.serve), functools.partial(build_installer.Server, directory=str(a.out))).serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

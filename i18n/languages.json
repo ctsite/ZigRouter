@@ -3,6 +3,7 @@
   "languages": [
     {
       "code": "en",
+      "site": {"dir": "", "hreflang": "en", "og": "en_US"},
       "label": "EN",
       "name": "English",
       "html": "en",
@@ -11,6 +12,7 @@
     },
     {
       "code": "zh-Hant",
+      "site": {"dir": "zh-TW/", "hreflang": "zh-Hant", "og": "zh_TW"},
       "label": "繁中",
       "name": "繁體中文",
       "html": "zh-Hant-TW",
@@ -19,6 +21,7 @@
     },
     {
       "code": "ja",
+      "site": {"dir": "ja/", "hreflang": "ja", "og": "ja_JP"},
       "label": "日本語",
       "name": "日本語",
       "html": "ja",

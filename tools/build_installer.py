@@ -7,12 +7,13 @@
 It takes the newest version that is published, the one routers are offered
 (update.json on the branch "updates"), so the page never hands out
 a build of somebody's own. --from takes a version that isn't out yet, from
-where tools/release.py --dry-run leaves it. The file has to be the one that list names and to
-carry the project's signature. Beside it go the page (installer/, with the
+where tools/release.py leaves a candidate. The file has to be the one that list
+names and to carry the project's signature. Beside it go the page (installer/, with the
 texts of i18n/install/ and the device's style), the tool for the Zigbee chip,
 and Espressif's esptool-js.
 
-It needs no token and no key, only openssl. --serve opens the folder to this
+It needs no key, only openssl; GH_TOKEN, where there is one, only raises
+GitHub's limit. tools/build_site.py puts this page into the website. --serve opens the folder to this
 computer, at http://localhost:8034, where browsers allow a serial port too.
 """
 import argparse
@@ -53,7 +54,12 @@ def fail(text):
 
 def fetch(url):
     try:
-        ask = urllib.request.Request(url, headers={"Accept": "application/vnd.github.raw"} if url.startswith(SITE) else {})
+        headers = {}
+        if url.startswith(SITE + "/"):
+            headers["Accept"] = "application/vnd.github.raw"
+            if os.environ.get("GH_TOKEN"):
+                headers["Authorization"] = "Bearer " + os.environ["GH_TOKEN"]
+        ask = urllib.request.Request(url, headers=headers)
         with urllib.request.urlopen(ask, timeout=60) as r:
             return r.read()
     except OSError as e:
@@ -123,11 +129,11 @@ def page(facts):
     return html.encode()
 
 
-def build(out, at=None):
+def build(out, at=None, site=False):
     version, gz, image = firmware(at)
     names = {"gz": ("zigrouter-%s.bin.gz" % version, gz), "bin": ("zigrouter-%s.bin" % version, image)}
     facts = {k: {"file": n, "size": len(d), "sha256": hashlib.sha256(d).hexdigest()} for k, (n, d) in names.items()}
-    files = {"index.html": page({"version": version, "tool": "./%s/bundle.js" % TOOL, "flash": FLASH, **facts})}
+    files = {"index.html": page({"version": version, "tool": "./%s/bundle.js" % TOOL, "flash": FLASH, "site": site, **facts})}
     files.update({"firmware/" + n: d for n, d in names.values()})
     files.update(esptool_js())
     files["efr32_xmodem.py"] = (ROOT / "tools/efr32_xmodem.py").read_bytes()
@@ -141,6 +147,7 @@ def build(out, at=None):
     print("ZigRouter %s in %s" % (version, out))
     for name, data in files.items():
         print("  %s  %7d  %s" % (hashlib.sha256(data).hexdigest()[:16], len(data), name))
+    return version
 
 
 class Server(http.server.SimpleHTTPRequestHandler):

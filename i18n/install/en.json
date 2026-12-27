@@ -30,6 +30,7 @@
   "s.ours2": "Update the Zigbee module, or write a copy back",
   "s.coord": "Is it your Zigbee coordinator? Then don't install this on it. It will only be a router, its Zigbee network is gone, and every device has to be paired again elsewhere.",
   "s.note": "Only for the Sonoff ZBBridge with an ESP8266. The ZBBridge Pro (ZBBridge-P) has another chip.",
+  "s.site": "What is ZigRouter?",
   "p.title": "Install from Tasmota",
   "p.lead": "It takes about two minutes. ZigRouter keeps Tasmota's Wi-Fi network, not its other settings.",
   "p.tried": "Earlier versions went onto two bridges this way. The signed files since 0.6.0 haven't been installed from Tasmota yet. If yours doesn't start afterwards, it has to be opened and written over a cable.",

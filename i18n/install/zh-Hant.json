@@ -30,6 +30,7 @@
   "s.ours2": "更新 Zigbee 模組，或寫回先前的備份",
   "s.coord": "它是你的 Zigbee 協調器嗎？那就先不要裝。裝好後它只是路由器，原本的 Zigbee 網路會消失，每個裝置都要重新配對到別的協調器。",
   "s.note": "只能裝在使用 ESP8266 的 Sonoff ZBBridge。ZBBridge Pro（ZBBridge-P）是別的晶片，不能裝。",
+  "s.site": "ZigRouter 是什麼？",
   "p.title": "從 Tasmota 安裝",
   "p.lead": "大約 2 分鐘。ZigRouter 會沿用 Tasmota 的 Wi-Fi，其他設定不會保留。",
   "p.tried": "較早的版本這樣裝過兩台。0.6.0 起的檔案加了簽章，還沒有從 Tasmota 裝過。萬一裝完開不了機，要拆開外殼接線重裝。",

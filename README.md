@@ -2,6 +2,8 @@
 
 Firmware that turns a Sonoff ZBBridge into a Zigbee router: it extends the range of the Zigbee network you already have, and shows on a web page of its own how it is connected. No case to open if the bridge runs Tasmota, and no cloud.
 
+**<https://zigrouter.ctsite.cc/>** has the installer and a demo of that web page.
+
 It is only a router. Your coordinator stays what it is; ZigRouter doesn't replace it.
 
 ## Status
@@ -39,15 +41,19 @@ Zigbee transmit power is always the module's maximum.
 
 **If the bridge is your Zigbee coordinator now, don't install this on it:** its network is gone afterwards, and every device has to be paired again elsewhere.
 
-A first image that doesn't start means opening the case and writing the flash over serial. From Tasmota:
+A first image that doesn't start means opening the case and writing the flash over serial. The [installer](https://zigrouter.ctsite.cc/install/) goes through it step by step, over Tasmota or over a cable. From Tasmota it comes down to this:
 
 1. Open the bridge's page, then Firmware Upgrade.
-2. Under "Upgrade by file upload", choose `zigrouter-<version>.bin.gz` and press Start upgrade.
+2. Under "Upgrade by file upload", choose `zigrouter-<version>.bin.gz` from the [latest release](https://github.com/ctsite/ZigRouter/releases/latest) and press Start upgrade.
 3. Wait a minute with the power on, then open the same address. ZigRouter answering there is what tells that it worked; Tasmota's "Successful" alone doesn't.
 
 If it can't join your Wi-Fi network, it opens the hotspot `ZigRouter-XXXX`, which leads to its setup page.
 
-Afterwards, new versions are uploaded on the Firmware page. **Official Versions Only**, on from the start, takes only files signed with this project's key. Turn it off for a build of your own, or to go back to Tasmota with its `.bin.gz`.
+## Updates
+
+The bridge asks GitHub once a day for a new version and shows it on its Settings page; nothing is installed until you press the button. **Channel** there chooses what it is offered: Stable has releases only, Beta also the versions before them, `x.y.z-beta.n`, which have been tested less.
+
+A file can be uploaded there, too. **Official Versions Only**, on from the start, takes only files signed with this project's key. Turn it off for a build of your own, or to go back to Tasmota with its `.bin.gz`.
 
 There is no password: whoever is on your home network can open the page. Requests from other websites are refused.
 
@@ -70,7 +76,17 @@ The images are written to `~/esp/build/zigrouter/build/release/`, as `.bin` and 
 | `test/host/run.sh` | The router's logic against a made-up Zigbee module, on this computer. Needs OpenSSL, Node.js and one earlier `pio run` |
 | `python3 tools/mock_server.py` | The web page with a made-up bridge, at <http://127.0.0.1:8099/> |
 | `python3 tools/mock_tasmota.py` | A made-up Tasmota coordinator, for the device names |
+| `python3 tools/build_site.py --no-installer --serve` | The [website](site) with its demo, at <http://localhost:8035/>; `node test/web/site.mjs DIR` tries it in Chrome |
+| `python3 tools/release.py` | A signed candidate, for whoever has the key |
 | `python3 tools/sign.py --check FILE` | Whether a file is official, unsigned or signed by somebody else |
+
+### Releasing
+
+1. Set `version.txt`, `0.7.0` or `0.7.0-beta.1`, and write `i18n/notes/<version>.json`, a few short bullets in every language. Commit and push.
+2. Tag that commit with the version and push the tag. [`release.yml`](.github/workflows/release.yml) tests, builds, signs and publishes it: the files as a GitHub release, and the image with the lists bridges read (`update.json`, `beta.json`) on the branch `updates`.
+3. [`pages.yml`](.github/workflows/pages.yml) then builds the website with the newest release in its installer.
+
+Bridges read the branch through GitHub's API and not the release or the website, because those come from servers that don't agree to TLS records small enough for an ESP8266. A published version is never replaced; a mistake gets the next number. A fork needs its own key (`tools/sign.py`, the secret `ZR_SIGNING_KEY_RSA3072`) and its own addresses in `src/zr_ota.cpp` and `tools/release.py`.
 
 ## Licence
 

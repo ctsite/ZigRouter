@@ -95,7 +95,8 @@ function hostField(why) {
 /* ---------- screens ---------- */
 const V = {};
 V.start = () => hero('app', 'router') + head(t('s.title', { v: INSTALL.version }), t('s.lead')) +
-  '<div class="card">' + choice('tasmota', 's.tas') + choice('wire', 's.wire') + choice('zigrouter', 's.ours') + '</div>' + alertBox('w', t('s.coord')) + note(t('s.note'));
+  '<div class="card">' + choice('tasmota', 's.tas') + choice('wire', 's.wire') + choice('zigrouter', 's.ours') + '</div>' + alertBox('w', t('s.coord')) + note(t('s.note')) +
+  (INSTALL.site ? '<p class="note"><a href="../">' + T('s.site') + '</a></p>' : '');
 
 // Out of Tasmota. Its upgrade page turns away whoever comes from another
 // site, so the link goes to the front page and the text names the button.
