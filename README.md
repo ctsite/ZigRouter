@@ -47,7 +47,7 @@ If it can't join your Wi-Fi network, it opens the hotspot `ZigRouter-XXXX`, whic
 
 ## Updates
 
-The bridge asks GitHub once a day for a new version and shows it on its Settings page; nothing is installed until you press the button. **Channel** there chooses what it is offered: Stable has releases only, Beta also the versions before them, `x.y.z-beta.n`, which have been tested less.
+The bridge asks GitHub once a day for a new version. A green dot on the Settings tab says there is one, on every page; nothing is installed until you press the button there. **Channel** there chooses what it is offered: Stable has releases only, Beta also the versions before them, `x.y.z-beta.n`, which have been tested less.
 
 A file can be uploaded there, too. **Official Versions Only**, on from the start, takes only files signed with this project's key. Turn it off for a build of your own, or to go back to Tasmota with its `.bin.gz`.
 

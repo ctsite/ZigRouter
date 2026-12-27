@@ -75,7 +75,7 @@
   "ins.go": "Open the installer",
   "ins.files": "All releases on GitHub",
   "up.h": "Updates, and who can touch it",
-  "up.p": "ZigRouter looks for a new version once a day and shows it on the {ui:t.settings} page. It installs nothing until you press the button.",
+  "up.p": "ZigRouter looks for a new version once a day. When there is one, a green dot on the {ui:t.settings} tab shows it on every page. Nothing is installed until you press the button.",
   "up.1": "Stable or Beta",
   "up.1p": "Stable gets finished versions only. Beta gets them earlier, with less testing behind them.",
   "up.2": "Signed firmware only",
