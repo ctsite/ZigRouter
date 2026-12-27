@@ -107,6 +107,8 @@ static char line[96];
 static uint8_t line_len = 0;
 static int http_status = 0;
 static uint32_t length = 0, received = 0, lowest = 0;
+static uint32_t part_from = 0;     // where this connection's part of the image begins
+static uint8_t parts = 0, idle_parts = 0;  // connections taken for an image, and how many in a row brought nothing
 static String body;
 
 static bool told = false;  // a page knows of this state
@@ -143,7 +145,21 @@ static void fail(const char *why) {
 bool ota_has_beta() { return sizeof(ZR_OTA_BETA_FEED) > 1; }
 static bool on_beta() { return ota_has_beta() && settings_beta(); }
 
-// Connecting blocks the main loop: 1.4 s normally, 5 s when nobody answers, 15 s
+// GitHub ends an answer that takes longer than some 30 s, and an image takes
+// this chip about as long. So a download goes on from where it was cut off, on
+// a new connection. The checksum and the signature cover the whole file.
+static bool go_on() {
+  if (state != State::Downloading || !received) return false;
+  idle_parts = received > part_from ? 0 : idle_parts + 1;
+  if (idle_parts >= 3 || ++parts >= 10) return false;
+  zlog("ota", "cut off at %u of %u bytes, going on", (unsigned)received, (unsigned)offer.size);
+  close_link();
+  phase = Phase::Waiting;
+  phase_at = millis();
+  return true;
+}
+
+// Connecting blocks the main loop: 4 s normally, 5 s when nobody answers, 15 s
 // when the server accepts and then says nothing. The NCP resets when its host is
 // silent that long, so the link to it is served from inside the wait.
 static bool connect_serving_ncp(BearSSL::WiFiClientSecureCtx &c) {
@@ -168,17 +184,23 @@ static void open_link(const char *path) {
     int e = c.getLastSSLError(text, sizeof(text));
     if (e) zlog("ota", "%s: TLS error %d, %s", HOST, e, text);
     if (net->roots.no_memory) return fail("no_memory");
+    part_from = received;
+    if (!(e >= 32 && e <= 62) && go_on()) return;
     return fail(e >= 32 && e <= 62 ? "bad_certificate" : "no_connection");  // BearSSL's X.509 errors
   }
   zlog("ota", "connected to %s in %u ms, %u bytes free", HOST, (unsigned)(millis() - t0), (unsigned)ESP.getFreeHeap());
   // GitHub wants a User-Agent, and sends the file itself only when asked to.
   // No X-GitHub-Api-Version: one that GitHub has retired gets an error.
   c.printf_P(PSTR("GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: ZigRouter\r\nAccept: application/vnd.github.raw\r\n"
-                  "Connection: close\r\n\r\n"), path, HOST);
+                  "Connection: close\r\n"), path, HOST);
+  if (state == State::Checking) received = 0;
+  if (received) c.printf_P(PSTR("Range: bytes=%u-\r\n"), (unsigned)received);
+  c.print(F("\r\n"));
+  part_from = received;
   line_len = 0;
   http_status = 0;
-  length = received = 0;
-  lowest = ESP.getFreeHeap();
+  length = 0;
+  if (!received) lowest = ESP.getFreeHeap();
   phase = Phase::Header;
   heard_at = millis();
 }
@@ -210,7 +232,7 @@ static void take_manifest() {
 }
 
 static void start_body() {
-  if (http_status != 200) {
+  if (http_status != (received ? 206 : 200)) {
     zlog("ota", "the server answered %d", http_status);
     // Who doesn't sign in gets 60 answers an hour, all devices of a home together.
     if (http_status == 403 || http_status == 429) return fail("too_many");
@@ -219,7 +241,12 @@ static void start_body() {
   if (state == State::Checking) {
     if (!length || length > 4096 || !body.reserve(length)) return fail("bad_answer");
   } else {
-    if (length != offer.size) return fail("wrong_checksum");
+    if (length != offer.size - received) return fail("wrong_checksum");
+    length = offer.size;
+    if (received) {
+      phase = Phase::Body;
+      return;
+    }
     // The way back leads to an official version, whatever the switch says.
     if (WAY_BACK || settings_signed_only()) {
       signature.reset(new (std::nothrow) SignatureCheck);
@@ -336,7 +363,7 @@ void ota_loop() {
   lowest = min(lowest, ESP.getFreeHeap());
   now = millis();
   bool gone = !net->client.connected() && !net->client.available();
-  if (gone || now - heard_at > QUIET_MS) fail(state == State::Checking ? "no_answer" : "interrupted");
+  if ((gone || now - heard_at > QUIET_MS) && !go_on()) fail(state == State::Checking ? "no_answer" : "interrupted");
 }
 
 bool ota_check() {
@@ -374,6 +401,7 @@ const char *ota_install(const char *version) {
   by_hand = true;
   error = "";
   received = 0;
+  parts = idle_parts = 0;
   zlog("ota", "installing %s, %u bytes", offer.version, (unsigned)offer.size);
   enter(State::Downloading);
   return "";
