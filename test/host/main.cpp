@@ -18,6 +18,7 @@
 #include "zr_origin.h"
 #include "zr_settings.h"
 #include "zr_upload.h"
+#include "zr_version.h"
 #include "zr_zigbee.h"
 
 static const uint64_t STARTED = 0xFFFFF000;  // so the clock wraps early in the run
@@ -467,7 +468,22 @@ static void test_origin() {
   expect("a page, but no host", says("http://", ""), "refuses");
 }
 
+static void test_version() {
+  // Each is newer than all before it.
+  static const char *const order[] = {"0.6.1", "0.7.0-beta.1", "0.7.0-beta.2", "0.7.0-beta.9", "0.7.0-beta.10", "0.7.0", "0.7.1-beta.1", "0.7.1", "0.10.0", "1.0.0-beta.1", "1.0.0"};
+  const int n = sizeof(order) / sizeof(*order);
+  std::string wrong;
+  for (int i = 0; i < n; i++)
+    for (int j = 0; j < n; j++)
+      if (version_newer(order[i], order[j]) != (i > j)) wrong += std::string(" ") + order[i] + "/" + order[j];
+  expect("versions in their order", wrong, "");
+  expect("any version for somebody's own build", version_newer("0.0.1-beta.1", "0.0.0") ? "newer" : "no", "newer");
+  for (const char *odd : {"", "0.7", "0.7.0-", "0.7.0-beta", "0.7.0-beta.", "0.7.0-beta.0", "0.7.0-rc.1", "0.7.0-beta.1x", "0.7.0 ", "v0.7.0", "9.9.9.9"})
+    expect(("not a version: " + std::string(odd)).c_str(), version_newer(odd, "0.0.0") ? "newer" : "no", "no");
+}
+
 int main(int, char **argv) {
+  test_version();
   test_origin();
   test_image();
   test_upload();

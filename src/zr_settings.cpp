@@ -91,6 +91,12 @@ void settings_set_signed_only(bool on) {
   else g_settings["any_image"] = !on;
 }
 
+bool settings_beta() { return g_settings["channel"] == "beta"; }
+void settings_set_beta(bool on) {
+  if (on) g_settings["channel"] = "beta";
+  else g_settings.remove("channel");
+}
+
 void settings_factory_reset() {
   zlog("boot", "erasing all settings");
   names_stop();

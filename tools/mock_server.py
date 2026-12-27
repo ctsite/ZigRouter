@@ -12,7 +12,7 @@ Names come from any address but those ending in .1 (nobody there), .2 (locked,
 password "secret"), .3 (no Tasmota), .4 (no Zigbee) and .5 (another network's).
 --update offers a newer version; with --fail its download breaks off, and
 --fail alone makes the check for updates fail, --limited has the server refuse
-it. --hotspot starts it unset, behind
+it. --beta starts it on the Beta channel, where it finds 0.4.0-beta.1. --hotspot starts it unset, behind
 its hotspot: "Home" takes any password but "wrongpass", and joining the other
 networks fails, each in its own way. --own runs a version somebody built, which
 is offered the official one. A file for it is judged as the device would, by the
@@ -42,7 +42,7 @@ class Device:
         self.a, self.t0 = a, time.time()
         self.state, self.error, self.until, self.then = a.state, "", 0, None
         self.interval, self.lang, self.bridge = 300, "", False
-        self.hostname, self.signed_only, self.own = "", True, a.own
+        self.hostname, self.signed_only, self.own, self.channel = "", True, a.own, "beta" if a.beta else "stable"
         self.ping_id, self.ping_at = 0, 0
         self.ok, self.failed, self.last = 3, 0, time.time() - 130
         self.map_at = self.search_at = self.scan_at = self.gone = 0
@@ -143,9 +143,9 @@ class Device:
                 "hostname": self.hostname or "zigrouter-7c2e", "hotspot": w["via"] == "hotspot", "hotspot_ssid": self.hostname or "ZigRouter-7C2E", "error": w["error"], "via": w["via"]}
 
     def update(self):
-        t = time.time() - self.up_at
+        t, newest = time.time() - self.up_at, "0.4.0-beta.1" if self.channel == "beta" else "0.3.0"
         if self.up == "checking" and t > 1.5:
-            self.up, self.offer, self.checked = "idle", self.own or self.a.update and self.version == "0.2.0", time.time()
+            self.up, self.offer, self.checked = "idle", self.own or self.a.update and self.version == "0.2.0" or self.channel == "beta" and "beta" not in self.version, time.time()
             if self.a.fail and not self.a.update:
                 self.up_err, self.checked = "no_connection", 0
             elif self.a.limited:
@@ -155,12 +155,12 @@ class Device:
         if self.up == "downloading" and t > 6:
             self.up = "restarting"
         if self.up == "restarting" and t > 12:
-            self.up, self.version, self.offer, self.own, self.t0 = "idle", "0.3.0", False, False, time.time()
-        u = {"state": self.up, "error": self.up_err, "host": "api.github.com"}
+            self.up, self.version, self.offer, self.own, self.t0 = "idle", newest, False, False, time.time()
+        u = {"state": self.up, "error": self.up_err, "host": "api.github.com", "channel": self.channel}
         if self.checked:
             u["checked_ago"] = int(time.time() - self.checked)
         if self.offer:
-            u.update(version="0.3.0", size=415000, **({"back": True} if self.own else {}), notes={"en": ["Made-up note one", "Made-up note two, long enough to wrap onto a second line on a phone"],
+            u.update(version=newest, size=415000, **({"back": True} if self.own else {}), notes={"en": ["Made-up note one", "Made-up note two, long enough to wrap onto a second line on a phone"],
                                                           "zh-Hant": ["模擬的更新說明一", "模擬的更新說明二，長到在手機上會換成兩行，用來看排版是否正常"]})
             if self.up == "downloading":
                 u["done"] = int(min(1, t / 6) * 415000)
@@ -205,6 +205,11 @@ class Device:
                 if self.a.fail:
                     return 500, {"error": "save_failed"}
                 self.signed_only = b["signed_only"]
+            if "channel" in b:
+                if self.a.fail:
+                    return 409, {"error": "busy"}
+                self.channel, self.offer, self.checked = b["channel"], False, 0
+                self.up, self.up_at, self.up_err = "checking", time.time(), ""
             if "hostname" in b:
                 if self.a.fail:
                     return 500, {"error": "save_failed"}
@@ -348,7 +353,7 @@ if __name__ == "__main__":
     p.add_argument("--fail", action="store_true")
     p.add_argument("--closed", action="store_true")
     p.add_argument("--update", action="store_true")
-    for flag in ("--hotspot", "--silent", "--alone", "--client", "--own", "--limited"):
+    for flag in ("--hotspot", "--silent", "--alone", "--client", "--own", "--limited", "--beta"):
         p.add_argument(flag, action="store_true")
     DEV = Device(p.parse_args())
     print("http://127.0.0.1:%d/" % DEV.a.port, flush=True)

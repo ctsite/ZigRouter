@@ -329,8 +329,15 @@ static void handle_wifi() {
 
 static void handle_settings() {
   JsonDocument body;
-  bool renamed = false;
+  bool renamed = false, switched = false;
   if (!read_body(body)) return send_error(400, "bad_request");
+  if (body["channel"].is<const char *>()) {
+    bool beta = body["channel"] == "beta";
+    if ((!beta && body["channel"] != "stable") || !ota_has_beta()) return send_error(400, "bad_request");
+    switched = beta != settings_beta();
+    if (switched && !ota_forget()) return send_error(409, "busy");
+    settings_set_beta(beta);
+  }
   if (body["signed_only"].is<bool>()) {
     bool on = body["signed_only"];
     // A page of another site can send this only as some other type without the
@@ -358,6 +365,7 @@ static void handle_settings() {
   }
   if (!settings_save()) return send_error(500, "save_failed");
   send_ok();
+  if (switched) ota_check();  // whoever chooses a channel wants to know what it has
   if (renamed) {
     wifi_hostname_changed();
     zigbee_report_soon();

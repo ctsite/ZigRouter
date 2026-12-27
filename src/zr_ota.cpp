@@ -16,6 +16,7 @@
 #include "zr_names.h"
 #include "zr_settings.h"
 #include "zr_signature.h"
+#include "zr_version.h"
 #include "zr_web.h"
 #include "zr_wifi.h"
 #include "zr_zigbee.h"
@@ -24,11 +25,15 @@
 
 #ifdef ZR_OTA_FEED
 static const bool WAY_BACK = false;  // what its own server has isn't the official version
+#ifndef ZR_OTA_BETA_FEED
+#define ZR_OTA_BETA_FEED ""          // it has one channel then
+#endif
 #else
 // By the repository's number, which stays when its name or owner changes. The
 // files are on a branch: those of a release come from a server that doesn't
 // agree to TLS records small enough for this chip.
 #define ZR_OTA_FEED "/repositories/1513557847/contents/update.json?ref=updates"
+#define ZR_OTA_BETA_FEED "/repositories/1513557847/contents/beta.json?ref=updates"
 static const bool WAY_BACK = !ZR_OFFICIAL;
 #endif
 static const char HOST[] = "api.github.com";
@@ -83,7 +88,7 @@ static bool checked = false;
 static uint64_t checked_at = 0;
 
 static struct {
-  char version[16];
+  char version[20];
   char md5[33];
   uint32_t size;
   String path, notes;  // notes: bullets by language, as JSON
@@ -135,14 +140,8 @@ static void fail(const char *why) {
   enter(State::Idle);
 }
 
-static bool newer(const char *a, const char *b) {
-  unsigned x[3] = {0, 0, 0}, y[3] = {0, 0, 0};
-  if (sscanf(a, "%u.%u.%u", &x[0], &x[1], &x[2]) != 3) return false;
-  sscanf(b, "%u.%u.%u", &y[0], &y[1], &y[2]);
-  for (int i = 0; i < 3; i++)
-    if (x[i] != y[i]) return x[i] > y[i];
-  return false;
-}
+bool ota_has_beta() { return sizeof(ZR_OTA_BETA_FEED) > 1; }
+static bool on_beta() { return ota_has_beta() && settings_beta(); }
 
 // Connecting blocks the main loop: 1.4 s normally, 5 s when nobody answers, 15 s
 // when the server accepts and then says nothing. The NCP resets when its host is
@@ -193,14 +192,14 @@ static void take_manifest() {
   if (!ok) return fail("bad_answer");
   offer.version[0] = '\0';
   offer.notes = String();
-  if (newer(version, WAY_BACK ? "0.0.0" : ZR_VERSION)) {
+  if (version_newer(version, WAY_BACK ? "0.0.0" : ZR_VERSION)) {
     strlcpy(offer.version, version, sizeof(offer.version));
     strlcpy(offer.md5, md5, sizeof(offer.md5));
     offer.size = size;
     offer.path = path;
     if (d["notes"].is<JsonObject>()) serializeJson(d["notes"], offer.notes);
   }
-  zlog("ota", "newest release is %s, this is %s", version, ZR_VERSION);
+  zlog("ota", "newest %s is %s, this is %s", on_beta() ? "beta" : "release", version, ZR_VERSION);
   checked = true;
   checked_at = micros64();
   if (by_hand || !failed_install) error = "";
@@ -329,7 +328,7 @@ void ota_loop() {
       }
       return;
     }
-    return open_link(state == State::Checking ? ZR_OTA_FEED : offer.path.c_str());
+    return open_link(state != State::Checking ? offer.path.c_str() : on_beta() ? ZR_OTA_BETA_FEED : ZR_OTA_FEED);
   }
   if (phase == Phase::Header) read_header();
   else read_body();
@@ -346,6 +345,20 @@ bool ota_check() {
   by_hand = true;
   error = "";
   if (state == State::Idle) enter(State::Checking);
+  return true;
+}
+
+// For another channel: what the one before had is no offer any more.
+bool ota_forget() {
+  if (state != State::Idle && !checking_by_itself()) return false;
+  if (state != State::Idle) {
+    close_link();
+    enter(State::Idle);
+  }
+  offer.version[0] = '\0';
+  offer.notes = String();
+  checked = false;
+  error = "";
   return true;
 }
 
@@ -385,6 +398,7 @@ void ota_status(JsonObject o) {
   o["state"] = NAMES[(int)state];
   o["error"] = error;
   o["host"] = HOST;
+  if (ota_has_beta()) o["channel"] = settings_beta() ? "beta" : "stable";
   if (checked) o["checked_ago"] = (uint32_t)((micros64() - checked_at) / 1000000);
   if (!offer.version[0]) return;
   o["version"] = offer.version;

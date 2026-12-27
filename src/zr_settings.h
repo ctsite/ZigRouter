@@ -26,6 +26,10 @@ uint32_t settings_report_interval();  // seconds
 bool settings_signed_only();
 void settings_set_signed_only(bool on);
 
+// Whether it is offered betas, too.
+bool settings_beta();
+void settings_set_beta(bool on);
+
 // Erases every setting: the file system, the SDK's own Wi-Fi config, and
 // the settings Tasmota left behind (or the next start would bring its
 // Wi-Fi back). The caller restarts afterwards.

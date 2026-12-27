@@ -804,6 +804,12 @@ function otaOffer() {
     (list.length ? '<ul class="notes">' + list.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : row(T('k.firmware'), esc(u.version))) + '</div>' +
     '<button class="b" data-a="otainstall">' + T(u.back ? 'ota.back_go' : 'ota.install', { v: u.version }) + '</button><p class="note">' + T('ota.note') + '</p>';
 }
+// Only a build that knows both has something to choose.
+const CHANNELS = [['stable', 'ch.stable'], ['beta', 'ch.beta']];
+function channelRow(busy) {
+  const c = S.update.channel;
+  return c ? '<div class="f"><label for="ch">' + T('k.channel') + '</label><select id="ch" data-a="channel"' + (busy ? ' disabled' : '') + '>' + CHANNELS.map(x => '<option value="' + x[0] + '"' + (x[0] === c ? ' selected' : '') + '>' + T(x[1]) + '</option>').join('') + '</select></div>' : '';
+}
 // It takes effect at once, and shows what it does when a file comes.
 function onlyRow(busy) {
   const on = S.signed_only;
@@ -821,9 +827,9 @@ function settingsTab() {
     '<button class="r go" data-a="towifi"><span class="tx">' + T('k.wifi') + '</span><span class="v">' + esc(S.wifi.ssid || '—') + '</span>' + ic('chev', 18, 'chev') + '</button>' +
     '<div class="f"><label for="ls">' + T('a.language') + '</label><select id="ls" data-a="langsel">' + LANGS.map(l => '<option value="' + l.code + '"' + (l.code === L ? ' selected' : '') + '>' + esc(l.name) + '</option>').join('') + '</select></div></div>' +
     '<p class="fe" id="nm-e" role="alert">' + (bad ? T(HOSTMSG[named]) : '') + '</p>' + (named === 'ok' ? alertBox('g', t('s.host_ok', { name: S.wifi.hostname })) : '') + '<p class="note">' + T('s.host_note') + '</p>' +
-    hd(T('h.firmware')) + '<div class="card">' + row(T('k.version'), esc(pair(S.version, S.official ? '' : t('fw.own')))) + otaRows() + action('upload', T('up.choose'), '', busy) + '</div>' +
-    (oe && !busy ? alertBox('', t(oe, { host: u.host })) : '') + (U && U.phase === 'error' ? alertBox('', t(U.err === 'gone' ? 'up.gone' : UPERRS[U.err] || 'up.failed')) : '') +
-    '<p class="note">' + T('up.note') + '</p>' + onlyRow(busy) + otaOffer() +
+    hd(T('h.firmware')) + '<div class="card">' + row(T('k.version'), esc(pair(S.version, S.official ? '' : t('fw.own')))) + channelRow(busy) + otaRows() + action('upload', T('up.choose'), '', busy) + '</div>' +
+    failed('channel') + (oe && !busy ? alertBox('', t(oe, { host: u.host })) : '') + (U && U.phase === 'error' ? alertBox('', t(U.err === 'gone' ? 'up.gone' : UPERRS[U.err] || 'up.failed')) : '') +
+    (u.channel === 'beta' ? '<p class="note">' + T('ch.note') + '</p>' : '') + '<p class="note">' + T('up.note') + '</p>' + onlyRow(busy) + otaOffer() +
     '<div class="card">' + action('restart', T('a.restart'), '', busy) + '</div>' +
     '<div class="card">' + action('erase', T('a.erase'), 'red', busy) + '</div><p class="note">' + T('s.erase_note') + '</p>';
 }
@@ -980,6 +986,14 @@ async function setOnly(on) {
   render();
   try { await api('/api/settings', { signed_only: on }); } catch (e) { S.signed_only = !on; oops = 'only'; render(); }
 }
+// Another channel has other versions: the device looks at once what there is.
+async function setChannel(el) {
+  const was = S.update;
+  oops = otaErr = ''; el.blur();
+  if (U && U.phase === 'error') U = null;
+  S.update = { state: 'checking', error: '', host: was.host, channel: el.value }; render();
+  try { await api('/api/settings', { channel: el.value }); } catch (e) { S.update = was; oops = 'channel'; render(); }
+}
 function openWifi() { view = 'wifi'; W = { nets: null, sel: null, pass: '', show: false, err: '', busy: false }; render(); window.scrollTo(0, 0); scan(); }
 function goTab(v) {
   if (v !== 'status') notice = null;
@@ -1106,6 +1120,7 @@ app.addEventListener('change', async ev => {
   const el = ev.target;
   if (el.dataset.a === 'langsel') setLang(el.value);
   else if (el.dataset.a === 'name') setName(el);
+  else if (el.dataset.a === 'channel') setChannel(el);
   else if (el.dataset.a === 'interval') {
     const n = +el.value;
     oops = ''; el.blur();
