@@ -49,7 +49,36 @@ REPO = "https://github.com/ctsite/ZigRouter"
 GA_ID = "G-SV6VNQ9VBB"
 MARK = "zigrouter-site"  # in every page, to know a folder made here
 CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+BOBA, PAYPAL = "https://tasict.bobaboba.me", "https://paypal.me/tasict"
+NAMI = "https://namibridge32.ctsite.cc/"  # the firmware for the ZBBridge Pro
 esc = html.escape
+
+# The repository's link in the header: GitHub's mark, the name, and below it the
+# release with the stars and forks, which site.js asks GitHub for.
+GH_MARK = ('<svg class="gh-mark" viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="currentColor">'
+           '<path d="M10.226 17.284c-2.965-.36-5.054-2.493-5.054-5.256 0-1.123.404-2.336 1.078-3.144-.292-.741-.247'
+           '-2.314.09-2.965.898-.112 2.111.36 2.83 1.01.853-.269 1.752-.404 2.853-.404 1.1 0 1.999.135 2.807.382.696'
+           '-.629 1.932-1.1 2.83-.988.315.606.36 2.179.067 2.942.72.854 1.101 2 1.101 3.167 0 2.763-2.089 4.852-5.098 '
+           '5.234.763.494 1.28 1.572 1.28 2.807v2.336c0 .674.561 1.056 1.235.786 4.066-1.55 7.255-5.615 7.255-10.646'
+           'C23.5 6.188 18.334 1 11.978 1 5.62 1 .5 6.188.5 12.545c0 4.986 3.167 9.12 7.435 10.669.606.225 1.19-.18 '
+           '1.19-.786V20.63a2.9 2.9 0 0 1-1.078.224c-1.483 0-2.359-.808-2.987-2.313-.247-.607-.517-.966-1.034-1.033'
+           '-.27-.023-.359-.135-.359-.27 0-.27.45-.471.898-.471.652 0 1.213.404 1.797 1.235.45.651.921.943 1.483.943'
+           '.561 0 .92-.202 1.437-.719.382-.381.674-.718.944-.943"/></svg>')
+_FACT = ('<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none" stroke="currentColor" '
+         'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">%s</svg>')
+GH_TAG = _FACT % '<path d="M1.75 2.75v4.5l7 7 5.5-5.5-7-7h-4.5a1 1 0 0 0-1 1z"/><circle cx="5" cy="5" r=".9"/>'
+GH_STAR = _FACT % '<path d="M8 1.75l1.93 3.9 4.32.63-3.13 3.05.74 4.3L8 11.6l-3.86 2.03.74-4.3L1.75 6.28l4.32-.63z"/>'
+GH_FORK = _FACT % ('<circle cx="4.25" cy="3.25" r="1.5"/><circle cx="11.75" cy="3.25" r="1.5"/>'
+                   '<circle cx="8" cy="12.75" r="1.5"/><path d="M4.25 4.75v.75c0 1.4 1 2.25 2.5 2.25h2.5c1.5 0 '
+                   '2.5-.85 2.5-2.25v-.75M8 7.75v3.5"/>')
+
+
+def repo_link(t, version):
+    facts = ['<span class="gh-fact">%s%s</span>' % (GH_TAG, esc(version))] if version else []
+    facts += ['<span class="gh-fact" data-gh-%s hidden>%s<span></span></span>' % (k, icon) for k, icon in (("stars", GH_STAR), ("forks", GH_FORK))]
+    name = REPO.split("github.com/")[1]
+    return '<a class="gh" href="%s" aria-label="%s" title="%s" data-gh="%s">%s<span class="gh-text"><span class="gh-name">%s</span><span class="gh-facts">%s</span></span></a>' % (
+        REPO, esc(t["nav.repo"]), esc(t["nav.repo"]), name, GH_MARK, name, "".join(facts))
 
 
 def fail(text):
@@ -155,7 +184,7 @@ def choice(t, hidden=""):
     return '<button type="button" class="again" data-consent-reset%s>%s</button>' % (hidden, esc(t["foot.ga"]))
 
 
-def frame(lang, langs, t, files, name, title, desc, main):
+def frame(lang, langs, t, files, version, name, title, desc, main):
     """A page's head, header and footer. name is its folder in each language's."""
     up = "../" * (lang["site"]["dir"] + name).count("/")
     home = "../" if name else ""
@@ -206,25 +235,31 @@ def frame(lang, langs, t, files, name, title, desc, main):
 <a class="skip" href="#main">%(skip)s</a>
 <header class="top"><div class="in">
 <a class="name" href="%(home)s"><img src="%(up)s%(icon)s" alt="" width="30" height="30">ZigRouter</a>
-<nav><a href="%(there)s#fit">%(n_fit)s</a><a href="%(there)s#try">%(n_try)s</a><a href="%(up)sinstall/">%(n_ins)s</a><a href="%(repo)s">GitHub</a></nav>
+<nav><a href="%(there)s#fit">%(n_fit)s</a><a href="%(there)s#try">%(n_try)s</a><a href="%(up)sinstall/">%(n_ins)s</a></nav>
 <nav class="langs" aria-label="%(n_lang)s">%(others)s</nav>
+%(gh)s
 </div></header>
 <main id="main">
 %(main)s
+<section id="support" class="tint"><div class="in give"><div><h2>%(give_h)s</h2><p>%(give_p)s</p></div>
+<div><p class="go"><a class="b" href="%(boba)s"><img src="%(up)s%(cup)s" alt="" width="26" height="26">%(give_boba)s</a><a class="pay" href="%(paypal)s">%(give_pay)s</a></p>
+<p class="fine">%(give_note)s</p></div></div></section>
 </main>
 <footer><div class="in"><p class="lk">%(foot)s</p><p>%(foot_tm)s</p></div></footer>
 %(bar)s%(scripts)s<script src="%(up)s%(js)s"></script>
 </body>
 </html>
 """ % {
-        "html": lang["html"], "code": lang["code"], "mark": MARK, "title": esc(title), "desc": esc(desc), "head": "\n".join(head), "up": up, "repo": REPO,
+        "html": lang["html"], "code": lang["code"], "mark": MARK, "title": esc(title), "desc": esc(desc), "head": "\n".join(head), "up": up, "gh": repo_link(t, version),
+        "give_h": T("give.h"), "give_p": T("give.p"), "give_boba": T("give.boba"), "give_pay": T("give.pay"), "give_note": T("give.note"),
+        "boba": BOBA, "paypal": PAYPAL, "cup": stamp(files, "boba.png"),
         "icon": stamp(files, "icon.svg"), "css": stamp(files, "site.css"), "js": stamp(files, "site.js"), "font": esc(lang["font"]), "skip": T("skip"),
         "home": home or "./", "there": home, "n_fit": T("nav.fit"), "n_try": T("nav.try"), "n_ins": T("nav.install"), "n_lang": T("nav.lang"), "others": others,
         "main": main, "foot": "".join(foot), "foot_tm": T("foot.tm"), "bar": bar, "scripts": scripts,
     }
 
 
-def privacy(lang, langs, t, files):
+def privacy(lang, langs, t, files, version):
     """What the router and the website send. The question about analytics
     leads to #website."""
     def rich(k):
@@ -241,8 +276,8 @@ def privacy(lang, langs, t, files):
 <h2 id="website">%s</h2>%s%s%s
 <h2>%s</h2>%s<p><a href="%s/issues">%s</a></p>
 </div>""" % (esc(t["pv.h1"]), esc(t["pv.date"]), esc(t["pv.lead"]), esc(t["pv.rh"]), ps("pv.r1", "pv.r2", "pv.r3"),
-             esc(t["pv.sh"]), ps("pv.s0", "pv.s1", "pv.s2"), ga if GA_ID else "", ps("pv.s8"), esc(t["pv.eh"]), ps("pv.e"), REPO, esc(t["foot.bug"]))
-    return frame(lang, langs, t, files, "privacy/", t["pv.title"], t["pv.desc"], main)
+             esc(t["pv.sh"]), ps("pv.s0", "pv.s1", "pv.s9", "pv.s2"), ga if GA_ID else "", ps("pv.s8"), esc(t["pv.eh"]), ps("pv.e"), REPO, esc(t["foot.bug"]))
+    return frame(lang, langs, t, files, version, "privacy/", t["pv.title"], t["pv.desc"], main)
 
 
 def page(lang, langs, t, files, version):
@@ -254,8 +289,9 @@ def page(lang, langs, t, files, version):
     radios = "".join('<input type="radio" name="at" id="at-%s" value="%s"%s>' % (s, s, " checked" if s == "landing" else "") for s in STATES)
     labels = "".join('<label for="at-%s">%s</label>' % (s, T("at." + s)) for s in STATES)
     says = "".join('<span class="at-%s">%s</span>' % (s, T("say." + s, n=len(reached(s)), all=n)) for s in STATES)
-    fit = "".join('<li class="%s"><h3>%s</h3><p class="v">%s</p><p>%s</p></li>' % (c, T("fit.%d" % i), T("fit.%dv" % i), T("fit.%dp" % i)) for i, c in ((1, "yes"), (2, "yes"), (3, "no"), (4, "no")))
-    return frame(lang, langs, t, files, "", t["title"], t["desc"], """<section class="hero"><div class="in">
+    nami = '<a href="%s">NamiBridge32</a>' % NAMI
+    fit = "".join('<li class="%s"><h3>%s</h3><p class="v">%s</p><p>%s</p></li>' % (c, T("fit.%d" % i), T("fit.%dv" % i).replace("{nami}", nami), T("fit.%dp" % i).replace("{nami}", nami)) for i, c in ((1, "yes"), (2, "yes"), (3, "no"), (4, "no")))
+    return frame(lang, langs, t, files, version, "", t["title"], t["desc"], """<section class="hero"><div class="in">
 <div class="say"><h1>%(h1)s</h1><p class="lead">%(lead)s</p>
 <p class="go"><a class="b" href="%(up)sinstall/">%(go_ins)s</a><a class="b plain" href="#try">%(go_try)s</a></p></div>
 <fieldset class="place"><legend>%(house_q)s</legend>%(radios)s
@@ -273,9 +309,7 @@ def page(lang, langs, t, files, version):
 <section><div class="in"><h2>%(feat_h)s</h2>%(feats)s</div></section>
 <section id="install" class="tint"><div class="in"><h2>%(ins_h)s</h2><p class="lead">%(ins_p)s</p>%(steps)s
 <p class="go"><a class="b" href="%(up)sinstall/">%(ins_go)s</a><a class="b plain" href="%(repo)s/releases">%(ins_files)s</a></p></div></section>
-<section id="updates"><div class="in"><h2>%(up_h)s</h2><p class="lead">%(up_p)s</p>%(ups)s</div></section>
-<section id="untried"><div class="in open"><h2>%(not_h)s</h2><p>%(not_p)s</p><ul>%(nots)s</ul>
-<p><a href="%(repo)s/issues">%(not_go)s</a></p></div></section>""" % {
+<section id="updates"><div class="in"><h2>%(up_h)s</h2><p class="lead">%(up_p)s</p>%(ups)s</div></section>""" % {
         "code": lang["code"], "up": up, "repo": REPO,
         "h1": T("h1").replace("\n", "<br>"), "lead": T("lead"), "go_ins": T("go.install"), "go_try": T("go.try"),
         "house_q": T("house.q"), "radios": radios, "labels": labels, "house": house(t["house.alt"], t["house.coord"]), "says": says, "house_note": T("house.note"),
@@ -285,7 +319,6 @@ def page(lang, langs, t, files, version):
         "ins_h": T("ins.h"), "ins_p": T("ins.p"), "steps": items("ol", "steps", ["ins.%d" % i for i in range(1, 4)]), "ins_go": T("ins.go"),
         "ins_files": T("ins.files") + (" (%s)" % version if version else ""),
         "up_h": T("up.h"), "up_p": T("up.p"), "ups": items("ul", "feats pairs", ["up.%d" % i for i in range(1, 5)]),
-        "not_h": T("not.h"), "not_p": T("not.p"), "nots": "".join("<li>%s</li>" % T("not.%d" % i) for i in range(1, 5)), "not_go": T("not.go"),
     })
 
 
@@ -307,8 +340,8 @@ def build(out, at=None, installer=True, quick=False):
     if langs[0]["code"] != default or langs[0]["site"]["dir"]:
         fail("i18n/languages.json: the default language comes first, at the top of the site")
     texts = words(langs, texts)
-    asked = set(re.findall(r'"((?:nav|go|house|at|say|fit|try|feat|ins|up|not|foot|ga|pv|demo)\.(?!js\b)\w+|title|desc|h1|lead|skip)"', Path(__file__).read_text(encoding="utf-8")))
-    asked |= {"%s.%d%s" % (a, i, b) for a, n, bs in (("fit", 4, ("", "v", "p")), ("try", 4, ("", "p")), ("feat", 6, ("", "p")), ("ins", 3, ("", "p")), ("up", 4, ("", "p")), ("not", 4, ("",))) for i in range(1, n + 1) for b in bs}
+    asked = set(re.findall(r'"((?:nav|go|house|at|say|fit|try|feat|ins|up|foot|ga|pv|give|demo)\.(?!js\b)\w+|title|desc|h1|lead|skip)"', Path(__file__).read_text(encoding="utf-8")))
+    asked |= {"%s.%d%s" % (a, i, b) for a, n, bs in (("fit", 4, ("", "v", "p")), ("try", 4, ("", "p")), ("feat", 6, ("", "p")), ("ins", 3, ("", "p")), ("up", 4, ("", "p"))) for i in range(1, n + 1) for b in bs}
     asked |= {a + "." + s for s in STATES for a in ("at", "say")}
     if asked != set(texts[default]):
         fail("texts asked for and those there are differ: %s" % sorted(asked ^ set(texts[default])))
@@ -319,11 +352,11 @@ def build(out, at=None, installer=True, quick=False):
         shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)
     version = build_installer.build(out / "install", at, site=True) if installer else ""
-    files = {"assets/" + n: (SRC / n).read_bytes() for n in ("icon.svg", "site.css", "site.js", "analytics.js", "demo.js")}
+    files = {"assets/" + n: (SRC / n).read_bytes() for n in ("icon.svg", "site.css", "site.js", "analytics.js", "demo.js", "boba.png")}
     files.update({"assets/og-%s.png" % l["code"]: (SRC / "og" / (l["code"] + ".png")).read_bytes() for l in langs})
     for l in langs:
         files[l["site"]["dir"] + "index.html"] = page(l, langs, texts[l["code"]], files, version).encode()
-        files[l["site"]["dir"] + "privacy/index.html"] = privacy(l, langs, texts[l["code"]], files).encode()
+        files[l["site"]["dir"] + "privacy/index.html"] = privacy(l, langs, texts[l["code"]], files, version).encode()
     files["demo/index.html"] = demo(langs, texts, files, version, quick)
     pages = [BASE + l["site"]["dir"] + n for n in ("", "privacy/") for l in langs] + [BASE + "install/"]
     files["sitemap.xml"] = ('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n%s</urlset>\n' % "".join("<url><loc>%s</loc></url>\n" % p for p in pages)).encode()

@@ -100,7 +100,7 @@ V.start = () => hero('app', 'router') + head(t('s.title', { v: INSTALL.version }
 
 // Out of Tasmota. Its upgrade page turns away whoever comes from another
 // site, so the link goes to the front page and the text names the button.
-V.put = () => head(t('p.title'), t('p.lead')) + '<div class="box">' + T('p.tried') + '</div>' + hostField('ad.link') + steps([
+V.put = () => head(t('p.title'), t('p.lead')) + '<div class="box">' + T('p.risk') + '</div>' + hostField('ad.link') + steps([
   T('p.get', { n: kb(INSTALL.gz.size) }) + file(t('p.file', { v: INSTALL.version }), './firmware/' + INSTALL.gz.file),
   T('p.open') + away(t('p.go'), 'b2'),
   T('p.pick') + '<p class="note in-step">' + T('p.safari') + '</p>',

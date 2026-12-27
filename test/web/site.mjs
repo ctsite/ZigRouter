@@ -34,14 +34,16 @@ const tmp = mkdtempSync(join(tmpdir(), 'zigrouter-site-'));
 const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--user-data-dir=' + tmp, '--no-first-run', '--hide-scrollbars', '--host-resolver-rules=MAP zigrouter.ctsite.cc 127.0.0.1,MAP * ~NOTFOUND,EXCLUDE 127.0.0.1', ...(process.env.CI ? ['--no-sandbox'] : []), 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const socket = await new Promise((r, no) => { let b = ''; chrome.stderr.on('data', d => { b += d; const m = /ws:\/\/\S+/.exec(b); if (m) r(m[0]); }); chrome.on('exit', () => no(new Error('Chrome ended: ' + b))); });
 const ws = new WebSocket(socket); await new Promise(r => { ws.onopen = r; });
+const STARS = 'https://api.github.com/repos/ctsite/ZigRouter';  // the one request elsewhere without a yes; it fails here
 let id = 0; const wait = new Map(), errors = [], outside = [];
 ws.onmessage = e => {
   const m = JSON.parse(e.data), p = m.params;
   if (m.id) { const [a, b] = wait.get(m.id); wait.delete(m.id); if (m.error) b(new Error(m.error.message)); else a(m.result); }
   else if (m.method === 'Runtime.exceptionThrown') errors.push(p.exceptionDetails.exception?.description || p.exceptionDetails.text);
-  else if (m.method === 'Network.requestWillBeSent' && !p.request.url.startsWith(HERE) && !p.request.url.startsWith(SITE) && !p.request.url.startsWith('data:')) outside.push(p.request.url);
+  else if (m.method === 'Network.requestWillBeSent' && !p.request.url.startsWith(HERE) && !p.request.url.startsWith(SITE) && !p.request.url.startsWith('data:') && p.request.url !== STARS) outside.push(p.request.url);
 };
-// Chrome may never answer for a page that went away.
+// Chrome doesn't always answer. Scrolling is one case: it returns a promise
+// there, which a page in the background never keeps, so nothing waits for it.
 const send = (method, params = {}, sessionId) => new Promise((a, b) => {
   const late = setTimeout(() => b(new Error('no answer from Chrome to ' + method + ' ' + JSON.stringify(params).slice(0, 200))), 20000);
   wait.set(++id, [x => { clearTimeout(late); a(x); }, x => { clearTimeout(late); b(x); }]); ws.send(JSON.stringify({ id, method, params, sessionId }));
@@ -91,9 +93,25 @@ async function languages() {
     check(await q.ev('document.documentElement.scrollWidth') <= w, path + ' at ' + w + ' scrolls sideways');
   }
 }
+async function stars() {
+  const p = await open('', { w: 1280 }); await p.until('document.readyState === "complete"', 'the page loads'); await sleep(300);
+  check(await p.ev('[...document.querySelectorAll(".gh [data-gh-stars], .gh [data-gh-forks]")].every(x => x.hidden)'), 'no counts without an answer');
+  for (const [facts, says] of [[{ stars: 0, forks: 0 }, ''], [{ stars: 7, forks: 0 }, '7'], [{ stars: 1234, forks: 12 }, '1.2k 12']]) {
+    await p.ev('sessionStorage.setItem("zigrouter-gh", ' + JSON.stringify(JSON.stringify(facts)) + ')'); await p.go(HERE + 'zh-TW/'); await sleep(700);
+    const got = await p.ev('[...document.querySelectorAll(".gh .gh-fact[data-gh-stars], .gh .gh-fact[data-gh-forks]")].filter(x => !x.hidden).map(x => x.innerText.trim()).join(" ")');
+    check(got === says, 'the counts say "' + got + '" for ' + JSON.stringify(facts));
+  }
+  await p.shot('header-1280'); await p.ev('document.querySelector("#support").scrollIntoView({ block: "end", behavior: "instant" }), 0'); await sleep(200); await p.shot('support-1280');
+  for (const [path, w, dark] of [['zh-TW/', 390, true], ['ja/', 320, false], ['', 820, false]]) {
+    const q = await open(path, { w, dark }); await q.until('document.readyState === "complete"', path + ' loads'); await sleep(2200);
+    const at = await q.ev('(() => { const g = document.querySelector(".gh").getBoundingClientRect(), n = document.querySelector(".top .name").getBoundingClientRect(); return [Math.abs(g.top + g.height / 2 - n.top - n.height / 2), innerWidth - g.right, g.width, g.height].map(Math.round); })()');
+    check(at[0] <= 2 && at[1] <= 30 && at[2] >= 44 && at[3] >= 44, path + ' at ' + w + ': the repository is at the right of the first line: ' + at);
+    await q.shot('header-' + w); for (const s of ['#fit', '#support']) { await q.ev('document.querySelector("' + s + '").scrollIntoView({ block: "center", behavior: "instant" }), 0'); await sleep(200); await q.shot(s.slice(1) + '-' + w); }
+  }
+}
 async function analytics() {
   const asks = 'document.querySelector(".consent")', cookies = 'document.cookie.split("; ").filter(x => x.startsWith("_ga")).length', loads = 'document.querySelectorAll("script[src*=googletagmanager]").length';
-  const sent = '(window.dataLayer || []).map(a => Array.from(a)).filter(a => a[0] === "event").map(a => a[1] + ":" + Object.values(a[2]).join()).join(" ")';
+  const sent = '(window.dataLayer || []).map(a => Array.from(a)).filter(a => a[0] === "event").map(a => a[1] + ":" + Object.entries(a[2]).filter(x => !["site_lang", "page_type"].includes(x[0])).map(x => x[1]).join()).join(" ")';
   // Not the site's own address: no question, and no button for it.
   const other = await open(''); await other.until('document.readyState === "complete"', 'a copy loads'); await sleep(300);
   check(!await other.ev(asks) && await other.ev('document.querySelector("footer [data-consent-reset]").hidden'), 'a copy of the site asks nothing');
@@ -104,7 +122,7 @@ async function analytics() {
   const room = await no.ev('(() => { const b = document.querySelector(".consent"), o = b.getBoundingClientRect(), p = b.querySelector("p").getBoundingClientRect(); return [p.left - o.left, p.top - o.top, o.height].map(Math.round); })()');
   check(room[0] === 20 && room[1] <= 20 && room[2] < 210, 'the question has its margins: ' + room);
   check(new Set(wide.split(',')).size === 1, 'both answers are as large: ' + wide);
-  await no.ev('scrollTo(0, 1e6)'); await sleep(900);
+  await no.ev('scrollTo({ top: 1e6, behavior: "instant" }), 0'); await sleep(900);
   check(await no.ev('document.querySelector("footer .in").getBoundingClientRect().bottom <= document.querySelector(".consent").getBoundingClientRect().top + 1'), 'the footer can be read above the question');
   await no.press('[data-consent=denied]'); check(!await no.ev(asks) && !await no.ev(loads), 'Decline loads nothing');
   await no.go(SITE + 'privacy/'); await no.until('document.querySelector(".doc") && document.readyState === "complete"', 'the privacy page loads'); await sleep(300);
@@ -114,12 +132,13 @@ async function analytics() {
   await yes.until(asks, 'the site asks again elsewhere'); await yes.shot('ask-en-dark'); await yes.press('[data-consent=granted]');
   check(!await yes.ev(asks) && await yes.ev(loads) === 1, 'Allow loads it');
   await yes.ev('document.addEventListener("click", e => { if (e.target.closest("a")) e.preventDefault(); })');
-  for (const s of ['.go a[href$="install/"]', '#install .plain', '#untried a', '[data-lang=ja]', '[data-lang=en]', '.top .name']) await yes.press(s);
-  await yes.until('document.querySelector("#demo").scrollIntoView() || document.querySelector("#demo").contentDocument.querySelector("[data-v=zigbee]")', 'the demo is there');
+  for (const s of ['.go a[href$="install/"]', '#install .plain', 'footer a[href$=issues]', '#fit .no a', '.gh', '#support .b', '.pay', '[data-lang=ja]', '[data-lang=en]', '.top .name']) await yes.press(s);
+  await yes.until('document.querySelector("#demo").scrollIntoView({ behavior: "instant" }), document.querySelector("#demo").contentDocument.querySelector("[data-v=zigbee]")', 'the demo is there');
   await yes.ev('[1, 2].forEach(() => document.querySelector("#demo").contentWindow.dispatchEvent(new PointerEvent("pointerdown")))');
-  const got = await yes.ev(sent); check(got === 'link_click:install link_click:releases link_click:issues lang_switch:ja demo_use:', 'events: ' + got);
-  const set = await yes.ev('JSON.stringify(window.dataLayer.map(a => Array.from(a)).filter(a => a[0] !== "js" && a[0] !== "event"))');
-  check(/"ad_storage":"denied"/.test(set) && /"cookie_domain":"zigrouter.ctsite.cc"/.test(set) && /"allow_google_signals":false/.test(set) && /"site_lang":"en","page_type":"home"/.test(set), 'set up as told: ' + set);
+  const got = await yes.ev(sent); check(got === 'page_view: link_click:install link_click:releases link_click:issues link_click:namibridge link_click:github link_click:boba link_click:paypal lang_switch:ja demo_use:', 'events: ' + got);
+  const set = await yes.ev('JSON.stringify(window.dataLayer.map(a => Array.from(a)).filter(a => a[0] === "consent" || a[0] === "set"))');
+  check(/"ad_storage":"denied"/.test(set) && /"cookie_domain":"zigrouter.ctsite.cc"/.test(set) && /"allow_google_signals":false/.test(set) && /"send_page_view":false/.test(set), 'set up as told: ' + set);
+  check(await yes.ev('window.dataLayer.map(a => Array.from(a)).filter(a => a[0] === "event").every(a => a[2].site_lang === "en" && a[2].page_type === "home")'), 'every event says the language and the kind of page');
   await yes.ev('document.cookie = "_ga=1; path=/; domain=zigrouter.ctsite.cc"'); check(await yes.ev(cookies) === 1, 'a cookie to remove');
   await yes.press('footer [data-consent-reset]');
   check(await yes.ev(asks + ' !== null') && !await yes.ev(cookies) && !await yes.ev('"zrTrack" in window'), 'Analytics settings stops it, removes its cookies and asks again');
@@ -158,7 +177,7 @@ async function demo(l, dark) {
 try {
   await Promise.all([house(), languages(), demo('zh-Hant', false), demo('en', true)]);
   await closeAll();
-  await analytics();
+  await Promise.all([stars(), analytics()]);
   check(!errors.length, 'errors: ' + errors.join('\n'));
   check(!outside.length, 'requests elsewhere: ' + outside.join(' '));
 } finally {

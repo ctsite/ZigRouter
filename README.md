@@ -6,19 +6,17 @@ Firmware that turns a Sonoff ZBBridge into a Zigbee router: it extends the range
 
 It is only a router. Your coordinator stays what it is; ZigRouter doesn't replace it.
 
+ZigRouter is free and open source. To help me keep testing and maintaining it, you can [buy me a boba](https://tasict.bobaboba.me) by card without a PayPal account, or [tip with PayPal](https://paypal.me/tasict).
+
 ## Status
 
 As of 0.7.0 it runs on two bridges, both installed over Tasmota and both updated from their own page since. One of them relayed for more than a day at a time, in a network of some 50 devices.
 
-| | |
-|---|---|
-| Works on a bridge | Installing over Tasmota with its Wi-Fi network kept, joining and leaving a Zigbee network, reports to the coordinator, the ping, the map, device names from a Tasmota coordinator, updates from GitHub on both channels |
-| Tried on a computer only | The Zigbee2MQTT converter and extension, installing over a cable |
-| Not tried yet | Installing a signed file (0.6.0 or newer) through Tasmota, going back to Tasmota |
+Used on real bridges: installing over Tasmota with its Wi-Fi network kept, installing over a cable, going back to Tasmota, joining and leaving a Zigbee network, reports to the coordinator, the Zigbee2MQTT converter and extension, the ping, the map, device names from a Tasmota coordinator, and updates from GitHub on both channels.
 
 ## Hardware
 
-The Sonoff ZBBridge with an **ESP8266** and a Zigbee module with an EFR32MG21 (SM-011). The ZBBridge Pro (ZBBridge-P) has another chip and doesn't run this.
+The Sonoff ZBBridge with an **ESP8266** and a Zigbee module with an EFR32MG21 (SM-011). The ZBBridge Pro (ZBBridge-P) has another chip and doesn't run this. [NamiBridge32](https://namibridge32.ctsite.cc/) supports that one, as a Zigbee bridge of its own; on a ZB-GW03 or SLZB-MR5U it can also be a repeater for the network you have.
 
 The Zigbee module needs NCP firmware that speaks EZSP 14 or newer, signed for this module; its bootloader refuses anything else. `tools/efr32_xmodem.py <address> --ncp` fetches the image ZigRouter was tested with, [EmberZNet 9.1.2.0 by xsp1989](https://github.com/xsp1989/zigbeeFirmware), checks it and installs it through ZigRouter.
 

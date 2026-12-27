@@ -22,6 +22,12 @@
     } catch (e) { /* storage blocked: this page only */ }
   }
 
+  // Each event says the page's language and kind itself: among the settings
+  // they never reach Google.
+  function send(name, params) {
+    window.gtag('event', name, { site_lang: own.lang, page_type: own.page, ...params });
+  }
+
   function start() {
     window['ga-disable-' + ID] = false;
     window.dataLayer = window.dataLayer || [];
@@ -33,20 +39,23 @@
       window.gtag('consent', 'default', {
         analytics_storage: 'granted', ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied',
       });
-      // Cookies for this host alone, not for every site on the domain, so that
-      // stop() can delete them. gtag.js takes this only before 'js'; after it,
-      // or among config's values, it goes unnoticed.
-      window.gtag('set', { cookie_domain: own.host });
+      // Google's script starts by itself and has its settings by then, so they
+      // stand in 'set', before 'js': among config's values they go unnoticed.
+      // The cookies are for this host alone, not for every site on the domain,
+      // so that stop() can delete them. The page view is ours, see send().
+      const settings = {
+        cookie_domain: own.host, send_page_view: false, allow_google_signals: false, allow_ad_personalization_signals: false,
+      };
+      window.gtag('set', settings);
       window.gtag('js', new Date());
-      window.gtag('config', ID, {
-        site_lang: own.lang, page_type: own.page, allow_google_signals: false, allow_ad_personalization_signals: false,
-      });
+      window.gtag('config', ID, settings);
+      send('page_view');
       const s = document.createElement('script');
       s.async = true;
       s.src = 'https://www.googletagmanager.com/gtag/js?id=' + ID;
       document.head.append(s);
     }
-    window.zrTrack = (name, params) => window.gtag('event', name, params || {});
+    window.zrTrack = send;
   }
 
   // A changed mind: what is loaded stops sending, and its cookies go.
