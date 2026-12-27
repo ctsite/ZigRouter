@@ -475,7 +475,7 @@ function joiningScreen() {
 
 function mainScreen() {
   const body = tab === 'zigbee' ? zigbeeTab() : tab === 'settings' ? settingsTab() : tab === 'logs' ? logsTab() : statusTab();
-  const tabs = [['status', 'status', 't.status'], ['zigbee', 'mesh', 't.zigbee'], ['settings', 'tune', 't.settings'], ['logs', 'list', 't.logs']];
+  const tabs = [['status', 'status', 't.status'], ['zigbee', 'mesh', 't.zigbee'], ['logs', 'list', 't.logs'], ['settings', 'tune', 't.settings']];
   return topBar() + '<div class="main tabbed">' + body + '</div><nav class="tabs">' + tabs.map(x =>
     '<button data-a="tab" data-v="' + x[0] + '"' + (tab === x[0] ? ' aria-current="page"' : '') + '>' + ic(x[1], 24) + T(x[2]) + '</button>').join('') + '</nav>';
 }
