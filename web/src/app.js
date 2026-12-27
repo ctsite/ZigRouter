@@ -832,6 +832,26 @@ function onlyRow(busy) {
     '<button class="sw" role="switch" aria-checked="' + on + '" aria-labelledby="so-l" data-a="only"' + (busy ? ' disabled' : '') + '><i></i></button></div></div>' + failed('only');
 }
 
+// The two ways to support the project that the website names. Their pictures are
+// drawn here, as this page loads nothing: the site's boba, and PayPal's mark on
+// a pale tile, since its navy is lost on a dark page.
+const SUPPORT = [
+  ['sup.boba', 'https://tasict.bobaboba.me', '0 0 240 240', '<path fill="#F3E6D6" d="M0 0h240v240H0z"/><circle cx="120" cy="132" r="96" fill="#EBD6BF"/>' +
+    '<g stroke="#4A2E22" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path stroke-width="16" d="m137 66 8-37"/><path stroke="#2F8F83" stroke-width="8" d="m137 66 8-37"/>' +
+    '<path fill="#FBF7FF" d="M78 79q42-31 84 0"/><path fill="#E7B98A" d="m75.5 93 11.5 115q1 8 9 8h48q8 0 9-8l11.5-115z"/><rect x="66" y="80" width="108" height="13" rx="6.5" fill="#FBF7FF"/>' +
+    '<path stroke="#EFD0B2" d="m82.5 101 5 40"/><path fill="none" stroke-width="3" d="M114.5 120q5.5 5 11 0M109 199v-53m0 3 24 7v32l-24 7"/>' +
+    '<path stroke-width="8.4" d="M104 114.3h0M136 114.3h0"/><path stroke="#EE9981" stroke-width="6.4" d="M92.5 122.7h5.5M142 122.7h5.5"/>' +
+    '<path stroke="#3A2219" stroke-width="15" d="M109 146h0M109 172.3h0M109 199h0M133 161h0M133 184h0"/></g>'],
+  ['sup.paypal', 'https://paypal.me/tasict', '-7.3 -7.5 66 66', '<path fill="#E6F1FF" d="M-8-8h68v68H-8z"/>' +
+    '<path fill="#002991" d="M38.914 13.35c0 5.574-5.144 12.15-12.927 12.15H18.49l-.368 2.322L16.373 39H7.056l5.605-36h15.095c5.083 0 9.082 2.833 10.555 6.77a9.687 9.687 0 0 1 .603 3.58z"/>' +
+    '<path fill="#60CDFF" d="M44.284 23.7A12.894 12.894 0 0 1 31.53 34.5h-5.206L24.157 48H14.89l1.483-9 1.75-11.178.367-2.322h7.497c7.773 0 12.927-6.576 12.927-12.15 3.825 1.974 6.055 5.963 5.37 10.35z"/>' +
+    '<path fill="#008CFF" d="M38.914 13.35C37.31 12.511 35.365 12 33.248 12h-12.64L18.49 25.5h7.497c7.773 0 12.927-6.576 12.927-12.15z"/>']
+];
+function support() {
+  return hd(T('sup.title')) + '<div class="sup">' + SUPPORT.map(x => '<a class="b" href="' + x[1] + '" target="_blank" rel="noreferrer"><svg viewBox="' + x[2] + '" fill="none" aria-hidden="true">' + x[3] + '</svg>' + T(x[0]) + '</a>').join('') +
+    '</div><p class="note">' + T('sup.note') + '</p>';
+}
+
 const HOSTMSG = { bad: 's.host_bad', invalid: 's.host_invalid' };
 let typed = null;        // a hostname that wasn't taken, kept in its field
 function settingsTab() {
@@ -846,7 +866,7 @@ function settingsTab() {
     failed('channel') + (oe && !busy ? alertBox('', t(oe, { host: u.host })) : '') + (U && U.phase === 'error' ? alertBox('', t(U.err === 'gone' ? 'up.gone' : UPERRS[U.err] || 'up.failed')) : '') +
     (u.channel === 'beta' ? '<p class="note">' + T('ch.note') + '</p>' : '') + '<p class="note">' + T('up.note') + '</p>' + otaOffer() + onlyRow(busy) +
     '<div class="card">' + action('restart', T('a.restart'), '', busy) + '</div>' +
-    '<div class="card">' + action('erase', T('a.erase'), 'red', busy) + '</div><p class="note">' + T('s.erase_note') + '</p>';
+    '<div class="card">' + action('erase', T('a.erase'), 'red', busy) + '</div><p class="note">' + T('s.erase_note') + '</p>' + support();
 }
 
 function logsTab() {

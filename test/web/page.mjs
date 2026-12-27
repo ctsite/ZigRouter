@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // How the router's own page tells of a new version, in a headless Chrome
 // against tools/mock_server.py: the dot on Settings, which every page with tabs
-// shows, when it comes and when it goes.
+// shows, when it comes and when it goes. And that the pages fit, dark and light,
+// on narrow screens and wide ones.
 //
 //   node test/web/page.mjs [--shots DIR]
 import { spawn } from 'node:child_process';
@@ -116,6 +117,8 @@ async function looks() {
     await p.until(DOT, name + ': the dot is there'); await sleep(350); await p.shot('status-' + name);
     check(await p.ev('document.documentElement.scrollWidth') <= w, name + ' scrolls sideways');
     await p.tab('settings'); await sleep(350); check(await p.ev(ROW), name + ': Settings names it without scrolling'); await p.shot('settings-' + name);
+    await p.ev('scrollTo({ top: 1e6, behavior: "instant" }), 0'); await sleep(200); await p.shot('settings-end-' + name);
+    check(await p.ev('(() => { const b = [...document.querySelectorAll(".sup a")], end = document.querySelector(".tabbed").lastElementChild.getBoundingClientRect(); return b.length === 2 && b.every(x => /^https:/.test(x.href) && x.target === "_blank" && x.rel === "noreferrer" && x.offsetHeight === 52 && x.scrollWidth <= x.clientWidth) && end.bottom <= document.querySelector(".tabs").getBoundingClientRect().top; })()'), name + ': Settings ends with the two ways to support the project, each on a line');
     await p.tab('zigbee'); await p.press('[data-a=map]'); await sleep(2500); await p.shot('map-' + name);
     await p.ev('scrollTo({ top: 1e6, behavior: "instant" }), 0'); await sleep(200); await p.shot('map-end-' + name);
     check(await p.ev('(() => { const last = document.querySelector(".tabbed").lastElementChild.getBoundingClientRect(); return last.bottom <= document.querySelector(".tabs").getBoundingClientRect().top; })()'), name + ': the end of the map clears the tabs');
