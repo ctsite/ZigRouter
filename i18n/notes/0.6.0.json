@@ -1,0 +1,5 @@
+{
+  "en": ["The switch “Official Versions Only” refuses firmware the project did not sign. It is on from the start; turn it off to install your own build or Tasmota"],
+  "zh-Hant": ["新增「只安裝官方版本」開關，拒絕沒有專案簽章的韌體。預設開啟，要裝自己編譯的版本或 Tasmota 時再關閉"],
+  "ja": ["「公式バージョンのみインストール」を追加。プロジェクトの署名がないファームウェアを拒否します。最初はオンで、自分でビルドしたものや Tasmota を入れるときにオフにします"]
+}

@@ -1,0 +1,17 @@
+{
+  "en": [
+    "Checks a firmware file before uploading it, and doesn't install one that arrived incomplete",
+    "Buttons respond faster while the device checks for updates by itself",
+    "Uses less memory"
+  ],
+  "zh-Hant": [
+    "上傳韌體前先檢查檔案，沒有完整送達的韌體不會安裝",
+    "裝置自動檢查更新時，按鈕反應更快",
+    "記憶體用量更少"
+  ],
+  "ja": [
+    "アップロード前にファームウェアを検査し、最後まで届かなかったものはインストールしません",
+    "自動で更新を確認している間も、ボタンの反応が速くなりました",
+    "メモリの使用量を削減"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "en": [
+    "The blue LED is lit whenever there is power: a little darker on Wi-Fi, blinking while data passes",
+    "A button beside the MAC address copies it",
+    "After weeks without a restart, update checks and the ages shown stay right"
+  ],
+  "zh-Hant": [
+    "有供電時藍燈就會亮：連上 Wi-Fi 後稍暗，有資料傳輸時閃爍",
+    "MAC 位址旁多了複製鈕",
+    "連續運作數週後，自動檢查更新和顯示的時間不再出錯"
+  ],
+  "ja": [
+    "通電中は青の LED が点灯：Wi-Fi 接続後は少し暗く、通信中は点滅",
+    "MAC アドレスの横にコピーボタンを追加",
+    "数週間の連続運転後も、更新の確認と経過時間の表示が正しく動作"
+  ]
+}

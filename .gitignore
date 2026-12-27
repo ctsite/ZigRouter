@@ -1,0 +1,12 @@
+# Python
+__pycache__/
+
+# Web UI build output
+/web/dist/
+
+# Firmware signing keys must never be committed
+/keys/
+*signing_key_rsa3072.pem
+
+# macOS
+.DS_Store

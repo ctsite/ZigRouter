@@ -1,0 +1,14 @@
+{
+  "en": [
+    "Set a hostname on the Settings page: Wi-Fi, the .local address and the hotspot use it at once",
+    "The hostname is reported over Zigbee. With this release's zigrouter.mjs and zigrouter-rename.mjs installed, the name and MQTT topic in Zigbee2MQTT follow it"
+  ],
+  "zh-Hant": [
+    "可以在設定頁設定主機名稱，Wi-Fi、.local 網址與熱點會立即跟著改變",
+    "主機名稱會透過 Zigbee 回報。在 Zigbee2MQTT 安裝這一版的 zigrouter.mjs 與 zigrouter-rename.mjs 後，那邊的名稱與 MQTT 主題也會跟著改變"
+  ],
+  "ja": [
+    "設定ページでホスト名を設定できます。Wi-Fi、.local アドレス、ホットスポットの名前がすぐに変わります",
+    "ホスト名は Zigbee でも報告されます。Zigbee2MQTT にこのリリースの zigrouter.mjs と zigrouter-rename.mjs を入れると、そちらの名前と MQTT トピックも変わります"
+  ]
+}

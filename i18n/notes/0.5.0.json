@@ -1,0 +1,11 @@
+{
+  "en": [
+    "Shows the names you gave your devices in a Tasmota coordinator, on the map and for the parent"
+  ],
+  "zh-Hant": [
+    "可從 Tasmota 協調器讀取裝置名稱，顯示在網路圖與上層節點"
+  ],
+  "ja": [
+    "Tasmota コーディネーターで付けたデバイス名をマップと親ノードに表示"
+  ]
+}

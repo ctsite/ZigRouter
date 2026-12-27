@@ -1,0 +1,11 @@
+{
+  "en": [
+    "Ping the parent from the Zigbee page: how many answers came back, how fast and how strong"
+  ],
+  "zh-Hant": [
+    "可以在 Zigbee 頁 ping 上層節點，顯示回應次數、時間與訊號"
+  ],
+  "ja": [
+    "Zigbee ページから親ノードに ping し、応答数、時間、信号を表示"
+  ]
+}

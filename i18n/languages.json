@@ -1,0 +1,29 @@
+{
+  "default": "en",
+  "languages": [
+    {
+      "code": "en",
+      "label": "EN",
+      "name": "English",
+      "html": "en",
+      "match": [],
+      "font": "-apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif"
+    },
+    {
+      "code": "zh-Hant",
+      "label": "繁中",
+      "name": "繁體中文",
+      "html": "zh-Hant-TW",
+      "match": ["zh-tw", "zh-hk", "zh-mo", "zh-hant"],
+      "font": "-apple-system, BlinkMacSystemFont, \"PingFang TC\", \"Noto Sans CJK TC\", \"Noto Sans TC\", \"Microsoft JhengHei\", Roboto, sans-serif"
+    },
+    {
+      "code": "ja",
+      "label": "日本語",
+      "name": "日本語",
+      "html": "ja",
+      "match": ["ja"],
+      "font": "-apple-system, BlinkMacSystemFont, \"Hiragino Sans\", \"Hiragino Kaku Gothic ProN\", \"Yu Gothic UI\", \"Noto Sans CJK JP\", \"Noto Sans JP\", Meiryo, Roboto, sans-serif"
+    }
+  ]
+}

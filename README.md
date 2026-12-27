@@ -1,0 +1,79 @@
+# ZigRouter
+
+Firmware that turns a Sonoff ZBBridge into a Zigbee router: it extends the range of the Zigbee network you already have, and shows on a web page of its own how it is connected. No case to open if the bridge runs Tasmota, and no cloud.
+
+It is only a router. Your coordinator stays what it is; ZigRouter doesn't replace it.
+
+## Status
+
+As of 0.6.1 it runs on two bridges, both installed over Tasmota and both updated from their own page since. One of them relayed for more than a day at a time, in a network of some 50 devices.
+
+| | |
+|---|---|
+| Works on a bridge | Installing over Tasmota with its Wi-Fi network kept, joining and leaving a Zigbee network, reports to the coordinator, the ping, the map, device names from a Tasmota coordinator, updates |
+| Tried on a computer only | The Zigbee2MQTT converter and extension, installing over a cable |
+| Not tried yet | Updates from GitHub (so far they came from another server), installing a signed file (0.6.0 or newer) through Tasmota, going back to Tasmota |
+
+**There are no releases here yet.** Until there are, [build it yourself](#building). The update check asks GitHub, which has nothing to offer until then, so it says that the answer isn't a release.
+
+## Hardware
+
+The Sonoff ZBBridge with an **ESP8266** and a Zigbee module with an EFR32MG21 (SM-011). The ZBBridge Pro (ZBBridge-P) has another chip and doesn't run this.
+
+The Zigbee module needs NCP firmware that speaks EZSP 14 or newer, signed for this module; its bootloader refuses anything else. `tools/efr32_xmodem.py <address> --ncp` fetches the image ZigRouter was tested with, [EmberZNet 9.1.2.0 by xsp1989](https://github.com/xsp1989/zigbeeFirmware), checks it and installs it through ZigRouter.
+
+## What it does
+
+- **Joining.** Permit joining on your coordinator and press the button: ZigRouter searches for 30 seconds and joins the first open network it finds.
+- **Reports.** At an interval you set, the coordinator gets the uptime, the signal toward the next hop, the number of children and the firmware versions. [Zigbee2MQTT](#zigbee2mqtt) shows them.
+- **Ping.** Four requests to the next hop: how many were answered, how long they took, and the signal of the last answer.
+- **A map of the network**, drawn in three dimensions when you ask for it, with the signal of every link.
+- **Device names.** From a Tasmota coordinator, on request, so the map says "Living Room" and not `0x4F2A`.
+- **One name for everything.** The hostname set on the page is the name on Wi-Fi, of the hotspot, in the browser and in Zigbee2MQTT.
+- **A serial bridge** to the Zigbee module over TCP, for tools of your own.
+- **The web page** is in English, 繁體中文 and 日本語, and is served from the bridge.
+
+Zigbee transmit power is always the module's maximum.
+
+## Installing
+
+**If the bridge is your Zigbee coordinator now, don't install this on it:** its network is gone afterwards, and every device has to be paired again elsewhere.
+
+A first image that doesn't start means opening the case and writing the flash over serial. From Tasmota:
+
+1. Open the bridge's page, then Firmware Upgrade.
+2. Under "Upgrade by file upload", choose `zigrouter-<version>.bin.gz` and press Start upgrade.
+3. Wait a minute with the power on, then open the same address. ZigRouter answering there is what tells that it worked; Tasmota's "Successful" alone doesn't.
+
+If it can't join your Wi-Fi network, it opens the hotspot `ZigRouter-XXXX`, which leads to its setup page.
+
+Afterwards, new versions are uploaded on the Firmware page. **Official Versions Only**, on from the start, takes only files signed with this project's key. Turn it off for a build of your own, or to go back to Tasmota with its `.bin.gz`.
+
+There is no password: whoever is on your home network can open the page. Requests from other websites are refused.
+
+## Zigbee2MQTT
+
+[`zigbee2mqtt/zigrouter.mjs`](zigbee2mqtt/zigrouter.mjs) is an external converter that shows the reports, and [`zigbee2mqtt/zigrouter-rename.mjs`](zigbee2mqtt/zigrouter-rename.mjs) an external extension that makes the name there follow the hostname. The top of each file says where to put it.
+
+## Building
+
+With [PlatformIO](https://platformio.org) and Python 3:
+
+```sh
+pio run
+```
+
+The images are written to `~/esp/build/zigrouter/build/release/`, as `.bin` and `.bin.gz`; `workspace_dir` in `platformio.ini` changes the folder. They are unsigned, so a bridge that has ZigRouter takes them only with Official Versions Only off. With Node.js the web page inside is made smaller; without it, it is only larger.
+
+| | |
+|---|---|
+| `test/host/run.sh` | The router's logic against a made-up Zigbee module, on this computer. Needs OpenSSL, Node.js and one earlier `pio run` |
+| `python3 tools/mock_server.py` | The web page with a made-up bridge, at <http://127.0.0.1:8099/> |
+| `python3 tools/mock_tasmota.py` | A made-up Tasmota coordinator, for the device names |
+| `python3 tools/sign.py --check FILE` | Whether a file is official, unsigned or signed by somebody else |
+
+## Licence
+
+GPL-3.0-or-later, see [LICENSE](LICENSE). What others made and the firmware or the installer contains is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+ZigRouter isn't connected with Sonoff, ITead or Tasmota.

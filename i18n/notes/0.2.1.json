@@ -1,0 +1,11 @@
+{
+  "en": [
+    "Zigbee keeps running when the update server can't be reached; before, the module could restart"
+  ],
+  "zh-Hant": [
+    "連不上更新伺服器時，Zigbee 會照常運作；之前 Zigbee 模組可能會因此重新啟動"
+  ],
+  "ja": [
+    "アップデートサーバーに接続できないときも Zigbee が動作し続けます。以前はモジュールが再起動することがありました"
+  ]
+}

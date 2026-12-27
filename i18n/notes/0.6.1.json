@@ -1,0 +1,5 @@
+{
+  "en": ["Other web pages can no longer send the router commands, such as restarting or erasing it", "The ESPBridge home page finds it on your network"],
+  "zh-Hant": ["其他網頁不能再對路由器下指令，例如重新開機或清除設定", "ESPBridge 首頁能在家裡的網路上找到它"],
+  "ja": ["ほかのウェブページから、再起動や設定の消去などの命令を送れなくしました", "ESPBridge のホームページから、家のネットワークにあるこの機器を見つけられます"]
+}

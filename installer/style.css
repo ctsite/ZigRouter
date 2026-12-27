@@ -1,0 +1,33 @@
+/* What the install page adds to the device's own style (web/src/style.css). */
+:root {
+  /* Only the wires in the drawing: the links between two things, as on the network map. */
+  --link: #00806A;
+}
+@media (prefers-color-scheme: dark) { :root { --link: #00B894; } }
+
+/* Each wire is named at both ends, so the drawing reads row by row. */
+.pic { margin-top: 16px; padding: 18px 16px 14px; border-radius: 16px; background: var(--card); flex: none; }
+.wires { display: block; width: 100%; max-width: 360px; height: auto; margin: 0 auto; }
+.wires rect { fill: var(--bg); stroke: var(--sep); stroke-width: 1.5; }
+.wires text { fill: var(--text); font-size: 15px; font-weight: 600; text-anchor: middle; }
+.wires .side { fill: var(--sub); font-size: 13px; font-weight: 400; }
+.wires path { fill: none; stroke: var(--link); stroke-width: 3; stroke-linecap: round; }
+.wires .io { stroke: var(--warn); }
+
+.steps li > .tx { flex: 1; min-width: 0; }
+.steps .b { margin-top: 10px; }
+a.b[aria-disabled=true] { opacity: .38; pointer-events: none; }
+.code { display: flex; align-items: center; gap: 4px; margin-top: 10px; padding: 4px 4px 4px 14px; border-radius: 14px; background: var(--card); }
+.code code { flex: 1; min-width: 0; padding: 9px 0; font: 13px/1.6 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.nw { display: inline-block; max-width: 100%; }
+.disc { display: flex; align-items: center; gap: 4px; min-height: 44px; margin: 14px 0 0; padding: 0 16px; border: 0; background: transparent; color: var(--accent); font-size: 15px; text-align: left; }
+.disc svg { transition: transform .2s; }
+.disc[aria-expanded=true] svg { transform: rotate(90deg); }
+.in-disc { padding-bottom: 4px; }
+.in-disc .steps { margin: 4px 16px 0; }
+.main > .steps { margin-top: 20px; }
+@media (prefers-reduced-motion: reduce) { .disc svg { transition: none; } }
+.todo { width: 20px; height: 20px; flex: none; border: 2px solid var(--sep); border-radius: 10px; }
+.r .later { color: var(--sub); }
+.r .ok { color: var(--ok); }
+.in-step { margin: 8px 0 0; }

@@ -1,0 +1,20 @@
+{
+  "en": [
+    "Works as a Zigbee router: join a network from the page, which searches for 30 seconds",
+    "Reports its running time, signal and versions to the coordinator, as often as you choose",
+    "Draws a 3D map of the Zigbee links and their signal",
+    "Finds new versions on GitLab and installs them from the Settings page"
+  ],
+  "zh-Hant": [
+    "作為 Zigbee router 運作：從頁面加入網路，搜尋時間 30 秒",
+    "依你設定的頻率，向協調器回報運行時間、訊號與版本",
+    "繪製 Zigbee 連結與訊號強度的 3D 圖",
+    "從 GitLab 檢查新版本，並在設定頁安裝"
+  ],
+  "ja": [
+    "Zigbee ルーターとして動作：ページからネットワークに参加（検索は 30 秒間）",
+    "稼働時間、信号、バージョンを、選んだ間隔でコーディネーターに報告",
+    "Zigbee のリンクと信号強度を 3D マップで表示",
+    "GitLab の新しいバージョンを確認し、設定ページからインストール"
+  ]
+}

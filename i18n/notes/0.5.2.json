@@ -1,0 +1,17 @@
+{
+  "en": [
+    "The green LED lights only while data passes or a ping runs",
+    "New look, clearer first setup, and confirmations before anything is lost",
+    "Says so when no device of its Zigbee network is in reach"
+  ],
+  "zh-Hant": [
+    "綠燈只在有資料傳輸或 ping 時才亮",
+    "全新外觀、更清楚的首次設定，會失去東西的動作先確認",
+    "聽不到同一個 Zigbee 網路的裝置時會提醒"
+  ],
+  "ja": [
+    "緑の LED は通信中または ping 中だけ点灯",
+    "デザインを一新し、初期設定を分かりやすく。元に戻せない操作は確認します",
+    "同じ Zigbee ネットワークのデバイスが見つからないときに知らせます"
+  ]
+}

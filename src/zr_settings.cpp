@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "zr_settings.h"
+
+#include <LittleFS.h>
+
+extern "C" {
+#include <spi_flash.h>
+}
+
+#include "zr_log.h"
+#include "zr_names.h"
+
+JsonDocument g_settings;
+
+static const char *PATH = "/settings.json";
+static const char *TMP = "/settings.tmp";
+
+bool settings_begin() {
+  if (!LittleFS.begin()) {
+    zlog("boot", "file system not mountable, formatting");
+    LittleFS.format();
+    if (!LittleFS.begin()) {
+      zlog("boot", "file system still not mountable");
+      g_settings.to<JsonObject>();
+      return false;
+    }
+  }
+  File f = LittleFS.open(PATH, "r");
+  if (!f) {
+    g_settings.to<JsonObject>();
+    return false;
+  }
+  DeserializationError err = deserializeJson(g_settings, f);
+  f.close();
+  if (err || !g_settings.is<JsonObject>()) {
+    zlog("boot", "settings unreadable (%s), starting empty", err.c_str());
+    g_settings.to<JsonObject>();
+    return false;
+  }
+  return true;
+}
+
+bool settings_save() {
+  g_settings.shrinkToFit();  // a change takes a whole pool of 1 KB, for good
+  File f = LittleFS.open(TMP, "w");
+  if (!f) return false;
+  size_t n = serializeJson(g_settings, f);
+  f.close();
+  if (!n) return false;
+  LittleFS.remove(PATH);
+  return LittleFS.rename(TMP, PATH);
+}
+
+String settings_wifi_ssid() { return g_settings["wifi"]["ssid"] | ""; }
+String settings_wifi_password() { return g_settings["wifi"]["password"] | ""; }
+
+void settings_set_wifi(const String &ssid, const String &password) {
+  // Through the document's own proxies: a JsonVariant taken from a missing
+  // key is unbound, and to<JsonObject>() on it silently does nothing.
+  if (!g_settings["wifi"].is<JsonObject>()) g_settings["wifi"].to<JsonObject>();
+  g_settings["wifi"]["ssid"] = ssid;
+  g_settings["wifi"]["password"] = password;
+}
+
+String settings_hostname() { return g_settings["hostname"] | ""; }
+
+bool hostname_valid(const String &name) {
+  size_t n = name.length();
+  if (!n || n > 32 || name[0] == '-' || name[n - 1] == '-') return false;
+  for (size_t i = 0; i < n; i++)
+    if (!isalnum((uint8_t)name[i]) && name[i] != '-') return false;
+  return true;
+}
+
+uint32_t settings_report_interval() {
+  uint32_t v = g_settings["report_interval"] | 300u;
+  if (v < 10) v = 10;
+  if (v > 86400) v = 86400;
+  return v;
+}
+
+#ifdef ZR_OTA_FEED
+static const bool ANY_IMAGE = true;
+#else
+static const bool ANY_IMAGE = false;
+#endif
+bool settings_signed_only() { return !(g_settings["any_image"] | ANY_IMAGE); }
+void settings_set_signed_only(bool on) {
+  // Only what differs is kept, so another build starts the way it is meant to.
+  if (on != ANY_IMAGE) g_settings.remove("any_image");
+  else g_settings["any_image"] = !on;
+}
+
+void settings_factory_reset() {
+  zlog("boot", "erasing all settings");
+  names_stop();
+  LittleFS.end();
+  LittleFS.format();
+  // Tasmota's settings: its EEPROM sector and its rotating slots 0xF7-0xFD,
+  // never a sector the running image uses.
+  uint32_t first_free = (ESP.getSketchSize() + 0xFFF) / 0x1000;
+  uint32_t eeprom = (ESP.getFlashChipRealSize() - 0x5000) / 0x1000;
+  if (eeprom > first_free) ESP.flashEraseSector(eeprom);
+  for (uint32_t sector = 0xF7; sector <= 0xFD; sector++)
+    if (sector > first_free) ESP.flashEraseSector(sector);
+  ESP.eraseConfig();
+  g_settings.clear();
+  g_settings.to<JsonObject>();
+}
