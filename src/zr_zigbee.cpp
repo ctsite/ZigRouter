@@ -57,6 +57,15 @@ static uint16_t node = 0xFFFE, pan = 0xFFFF;
 static uint8_t channel = 0;
 static int8_t power = 0;
 
+// A module that was a coordinator under other firmware still holds the network
+// it formed, and starts it again. That isn't one to relay for. It stays until
+// somebody asks to join another, as nothing brings it back.
+static const uint8_t NODE_COORDINATOR = 1;
+static bool old_network = false;
+enum class After : uint8_t { Nothing, Search, SearchNow };
+static After after_leaving = After::Nothing;
+static const uint32_t LEFT_PAUSE = 500;  // ms from "left" to the search, for the stack to settle
+
 // The link picture, refreshed one command per loop pass.
 static ZbNeighbor neighbors[26];
 static ZbChild children[32];
@@ -161,22 +170,32 @@ static void configure() {
   if (ezsp_cmd(CMD_GET_EUI64, EzspArgs(), r)) r.bytes(eui, 8);
 }
 
-static void read_network() {
+// Returns what the module is there, 0 when it doesn't say.
+static uint8_t read_network() {
   EzspFrame r;
+  uint8_t type = 0;
   if (ezsp_cmd(CMD_GET_NODE_ID, EzspArgs(), r)) node = r.u16();
   if (ezsp_cmd(CMD_GET_NETWORK, EzspArgs(), r) && r.u32() == ST_OK) {
-    r.u8();  // node type
+    type = r.u8();
     uint8_t ext[8];
     r.bytes(ext, 8);
     pan = r.u16();
     power = r.i8();
     channel = r.u8();
   }
+  return type;
 }
+
+static void no_network(const char *why);
 
 static void went_online() {
   expect_ok(PSTR("transmit power"), cmd(CMD_SET_POWER, EzspArgs().u8((uint8_t)TX_POWER)));
-  read_network();
+  if (read_network() == NODE_COORDINATOR) {
+    if (!old_network) zlog("zigbee", "the module holds a network it is the coordinator of, channel %u", channel);
+    no_network("was_coordinator");
+    old_network = true;
+    return;
+  }
   if (state != State::Online) {
     enter(State::Online);
     error = "";
@@ -190,6 +209,8 @@ static void went_online() {
 }
 
 static void no_network(const char *why) {
+  old_network = false;
+  after_leaving = After::Nothing;
   node = 0xFFFE;
   reports_ok = reports_failed = 0;  // they told of the network that is gone
   neighbor_count = child_count = 0;
@@ -199,7 +220,8 @@ static void no_network(const char *why) {
 }
 
 static void start_network() {
-  traffic_refused = false;
+  traffic_refused = old_network = false;
+  after_leaving = After::Nothing;
   configure();
   uint32_t s = cmd(CMD_NETWORK_INIT, EzspArgs().u16(0));
   if (s == ST_NOT_JOINED) {
@@ -263,7 +285,9 @@ static void on_stack_status(uint32_t s) {
     went_online();
   } else if (s == ST_NETWORK_DOWN && state == State::Leaving) {
     zlog("zigbee", "left the network");
-    no_network("");
+    if (after_leaving == After::Nothing) return no_network("");
+    after_leaving = After::SearchNow;
+    enter(State::Leaving);
   } else if (state == State::Joining) {
     zlog("zigbee", "join failed: status 0x%X", (unsigned)s);
     no_network("join_failed");
@@ -733,7 +757,7 @@ void zigbee_loop() {
       case CB_STACK_STATUS: on_stack_status(f.u32()); break;
       case CB_NETWORK_FOUND: if (state == State::Scanning) on_network_found(f); break;
       case CB_SCAN_COMPLETE: on_scan_complete(f); break;
-      case CB_INCOMING: on_incoming(f); break;
+      case CB_INCOMING: if (!old_network) on_incoming(f); break;
       case CB_MESSAGE_SENT: on_message_sent(f); break;
     }
   }
@@ -741,13 +765,33 @@ void zigbee_loop() {
   if (state == State::Scanning && now - state_at > 20000) no_network("scan_failed");
   if (state == State::Joining && now - state_at > 30000) no_network("join_failed");
   if (state == State::Choosing && now - state_at > 180000) no_network("");
+  if (state == State::Leaving && after_leaving == After::SearchNow) {
+    if (now - state_at < LEFT_PAUSE) return;
+    no_network("");
+    zigbee_join();
+    return;
+  }
   if (state == State::Leaving && now - state_at > 10000) start_network();
   if (state == State::Resuming && now - state_at > 2000) check_network();
   if (state == State::Online) online_loop();
 }
 
+static bool leave() {
+  uint32_t s = cmd(CMD_LEAVE, EzspArgs().u8(0));
+  expect_ok(PSTR("leave"), s);
+  if (s != ST_OK) return false;
+  enter(State::Leaving);
+  return true;
+}
+
 bool zigbee_join() {
   if (state != State::NoNetwork && state != State::Choosing) return false;
+  if (old_network) {
+    if (!leave()) return false;
+    after_leaving = After::Search;
+    error = "";
+    return true;
+  }
   found_count = closed_count = passes = 0;
   error = "";
   search_at = millis();
@@ -761,12 +805,7 @@ bool zigbee_join_found(uint8_t index) {
 }
 
 bool zigbee_leave() {
-  if (state != State::Online && state != State::Resuming) return false;
-  uint32_t s = cmd(CMD_LEAVE, EzspArgs().u8(0));
-  expect_ok(PSTR("leave"), s);
-  if (s != ST_OK) return false;
-  enter(State::Leaving);
-  return true;
+  return (state == State::Online || state == State::Resuming) && leave();
 }
 
 void zigbee_report_soon() {

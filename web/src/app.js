@@ -529,7 +529,9 @@ function unheard() {
   if (r.last_ago == null) return t('zb.unheard_yet');
   return r.last_ago > Math.max(180, S.report_interval * 2.2) ? t('zb.unheard', { t: ago(r.last_ago) }) : '';
 }
-const ZERRS = { not_open: 'zerr.not_open', no_network_found: 'zerr.no_network_found', scan_failed: 'zerr.scan_failed', join_failed: 'zerr.join_failed', start_failed: 'zerr.start_failed', removed: 'zerr.removed' };
+const ZERRS = { not_open: 'zerr.not_open', no_network_found: 'zerr.no_network_found', scan_failed: 'zerr.scan_failed', join_failed: 'zerr.join_failed', start_failed: 'zerr.start_failed', removed: 'zerr.removed', was_coordinator: 'zerr.was_coordinator' };
+// The module still has the network it ran as a coordinator, and loses it by joining another.
+function oldNet() { return S.zigbee.state === 'no_network' && S.zigbee.error === 'was_coordinator'; }
 function stackName() { return S.zigbee.stack ? 'EmberZNet ' + S.zigbee.stack : '—'; }
 // The name given in Tasmota, else the model, else the address.
 function deviceName(n) { const d = N.by[n]; return d && (d[1] || d[2]) || hex4(n); }
@@ -587,12 +589,12 @@ function pairing() {
   const z = S.zigbee, e = S.efr32;
   if ((again && again.phase === 'run') || e.mode !== 'running') return '';
   if (e.bridge.on) return alertBox('w', t('zb.bridge_note'), pill('bridge', T('zb.bridge_stop')));
-  const err = ZERRS[z.error] ? alertBox(z.error === 'not_open' ? 'w' : '', t(ZERRS[z.error])) : '';
+  const err = ZERRS[z.error] ? alertBox(z.error === 'not_open' || oldNet() ? 'w' : '', t(ZERRS[z.error])) : '';
   if (z.state === 'no_answer') {
     const held = Date.now() < pressing;
     return alertBox('', t('zb.silent_note')) + '<div class="card">' + (held ? working(t('zb.pressing')) : action('zbpress', T('zb.press'))) + '</div><p class="note">' + T('zb.press_note') + '</p>';
   }
-  if (z.state === 'no_network') return err + failed('zigbee') + '<button class="b" data-a="zbjoin">' + T(err ? 'zb.join_again' : 'zb.join') + '</button><p class="note">' + T('zb.pairing_note', { s: z.search_left }) + '</p>';
+  if (z.state === 'no_network') return err + failed('zigbee') + '<button class="b" data-a="zbjoin">' + (oldNet() ? T('zb.join') + '…' : T(err ? 'zb.join_again' : 'zb.join')) + '</button><p class="note">' + T('zb.pairing_note', { s: z.search_left }) + '</p>';
   if (z.state === 'scanning') return '<p class="note">' + T('zb.scan_hint') + '</p>';
   if (z.state === 'choosing') {
     return hd(T('zb.found')) + '<div class="card">' + (z.networks || []).map((n, i) =>
@@ -1082,6 +1084,9 @@ app.addEventListener('click', async ev => {
   }
   else if (a === 'zoomin') map3d.zoomBy(1.25);
   else if (a === 'zoomout') map3d.zoomBy(.8);
+  else if (a === 'zbjoin' && oldNet()) ask({ title: t('zb.old_title'), lead: t('zb.old_lead'), go: t('zb.old_go'), doing: t('zb.old_doing'), red: true, act: async () => {
+    await api('/api/zigbee', { action: 'join' }); S.zigbee = Object.assign({}, S.zigbee, { state: 'leaving', error: '' }); window.scrollTo(0, 0); poll();
+  } });
   else if (a === 'zbjoin' || a === 'zbpick') {
     oops = '';
     S.zigbee = Object.assign({}, S.zigbee, { state: a === 'zbjoin' ? 'scanning' : 'joining', error: '' }); render();

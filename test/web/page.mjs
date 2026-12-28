@@ -110,6 +110,26 @@ async function failing() {
   const p = await open(await router('--fail', '--auto', '0.5'));
   await p.until(TABS + ' === 4', 'the page of a router without internet'); await sleep(5500); check(!await p.ev(DOT) && !await p.ev('!!document.querySelector(".tabbed .alert")'), 'a check of its own fails quietly');
 }
+// A module that was a coordinator: joining deletes its network, so it asks first.
+async function old() {
+  const url = await router('--old'), LEAD = 'document.querySelector("#dlg .lead")?.innerText', STATE = 'document.querySelector("[role=status] .t1").innerText';
+  for (const [w, dark, lang] of [[390, false, 'zh-TW'], [390, true, 'en-US'], [320, false, 'ja'], [320, true, 'zh-TW'], [320, false, 'en-US'], [1100, false, 'en-US']]) {
+    const p = await open(url, { w, dark, lang }), name = 'old-' + w + (dark ? '-dark-' : '-') + lang.slice(0, 2);
+    await p.until(TABS + ' === 4', name + ': the page is there'); await sleep(350); await p.shot(name + '-status'); await p.tab('zigbee'); await sleep(350); await p.shot(name);
+    check(await p.ev('document.documentElement.scrollWidth') <= w, name + ' scrolls sideways');
+    await p.press('[data-a=zbjoin]'); await sleep(350); await p.shot(name + '-asks');
+    check(await p.ev('[...document.querySelectorAll("#dlg button")].every(b => b.scrollWidth <= b.clientWidth && b.offsetHeight === 52)'), name + ': its buttons fit on a line');
+    await p.press('#dlg [data-d=close]');
+  }
+  const p = await open(url);
+  await p.until(TABS + ' === 4', 'the page of a former coordinator'); await p.tab('zigbee');
+  check(await p.ev(STATE) === 'Not paired' && /ran as a coordinator/.test(await p.ev(TEXT)), 'it isn\'t called relaying: ' + await p.ev(STATE));
+  await p.press('[data-a=zbjoin]'); check(/can't be brought back/.test(await p.ev(LEAD)), 'the button asks first');
+  await p.press('#dlg [data-d=close]'); await sleep(1500); check(await p.ev(STATE) === 'Not paired', 'Cancel leaves it alone');
+  await p.press('[data-a=zbjoin]'); await p.press('#dlg-go');
+  await p.until('!document.querySelector("#dlg").open && ' + STATE + ' === "Leaving"', 'the old network goes');
+  await p.until(STATE + ' === "Searching"', 'then it searches'); await p.until('!/ran as a coordinator/.test(' + TEXT + ') && !!document.querySelector("#link")', 'and joins', 20);
+}
 async function looks() {
   const url = await router('--update', '--auto', '0.1');
   for (const [w, dark, lang] of [[390, false, 'zh-TW'], [390, true, 'zh-TW'], [320, false, 'ja'], [320, true, 'en-US'], [1100, false, 'en-US'], [1100, true, 'zh-TW']]) {
@@ -128,7 +148,7 @@ async function looks() {
 }
 
 try {
-  await Promise.all([found(), own(), withdrawn(), failing(), looks()]);
+  await Promise.all([found(), own(), withdrawn(), failing(), old(), looks()]);
   check(!errors.length, 'errors: ' + errors.join('\n'));
 } finally {
   mocks.forEach(m => m.kill()); ws.close(); chrome.kill(); await sleep(300); rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

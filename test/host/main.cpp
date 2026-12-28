@@ -66,6 +66,9 @@ static uint16_t counters[42];     // what the NCP's radio has carried
 static bool counters_known = true;
 static int counters_asked = 0;
 static bool delivered = true;      // whether the coordinator confirms messages
+static uint8_t node_type = 2;      // what the NCP is in its network: 1 a coordinator, 2 a router
+static bool leaves = true;         // whether it leaves when told to
+static int messages = 0;           // it was given to send
 
 static void callback(uint16_t id, const EzspArgs &a) {
   EzspFrame f;
@@ -115,6 +118,7 @@ static void answer(EzspFrame &r, const EzspArgs &a) {
 }
 
 static void sent(EzspFrame &q) {
+  messages++;
   q.u8();
   uint16_t dest = q.u16(), profile = q.u16(), cluster = q.u16();
   q.u8(), q.u8(), q.u16(), q.u16(), q.u8();
@@ -170,10 +174,12 @@ bool ezsp_cmd(uint16_t id, const EzspArgs &args, EzspFrame &r) {
       callback(0x19, EzspArgs().u32(join_status));
       stored = joined = join_status == 0x15;
       break;
-    case 0x20: callback(0x19, EzspArgs().u32(0x16)); stored = joined = false; break;
+    case 0x20:
+      if (leaves) callback(0x19, EzspArgs().u32(0x16)), stored = joined = false, node_type = 2;
+      break;
     case 0x26: answer(r, EzspArgs().fill(0x5A, 8)); return true;
-    case 0x27: answer(r, EzspArgs().u16(0x3A7C)); return true;
-    case 0x28: answer(r, EzspArgs().u32(0).u8(2).fill(1, 8).u16(0x1A62).u8(20).u8(15).u8(0).u16(0).u8(0).u32(0)); return true;
+    case 0x27: answer(r, EzspArgs().u16(node_type == 1 ? 0 : 0x3A7C)); return true;
+    case 0x28: answer(r, EzspArgs().u32(0).u8(node_type).fill(1, 8).u16(0x1A62).u8(20).u8(15).u8(0).u16(0).u8(0).u32(0)); return true;
     case 0x29: answer(r, EzspArgs().u8(1).fill(0, 8).u16(0xFFFF)); return true;
     case 0x34: sent(q); break;
     case 0x4A: {
@@ -668,6 +674,43 @@ int main(int, char **argv) {
   zigbee_leave();
   run(500);
   expect("no ping without a network", zigbee_ping() ? "yes" : "no", "no");
+  // A network from before, which the module formed as a coordinator.
+  stored = true;
+  node_type = 1;
+  resets++;
+  run(2000);
+  expect("a coordinator's network isn't relayed for", state(), "no_network:was_coordinator");
+  messages = 0;
+  incoming(0x0104, 0x0000, 0x4711, {0x00, 0x26, 0x00, 5, 0});
+  run(60000);
+  expect("nothing is sent in it", std::to_string(messages), "0");
+  expect("and it stays", state() + (stored ? ", stored" : ", gone"), "no_network:was_coordinator, stored");
+  resets++;
+  run(2000);
+  expect("over a restart as well", state(), "no_network:was_coordinator");
+  expect("no ping there", zigbee_ping() ? "yes" : "no", "no");
+  leaves = false;
+  zigbee_join();
+  expect("joining leaves it first", state(), "leaving");
+  run(11000);
+  expect("a module that doesn't leave", state(), "no_network:was_coordinator");
+  leaves = true;
+  open_networks = 0;
+  zigbee_join();
+  run(1000);
+  expect("then searches", state(), "scanning");
+  run(35000);
+  expect("none open: the old one is gone all the same", state() + (stored ? ", stored" : ", gone"), "no_network:not_open, gone");
+  stored = true, node_type = 1;
+  resets++;
+  run(2000);
+  open_networks = 1;
+  zigbee_join();
+  run(6000);
+  expect("and joins as a router", state() + " " + std::to_string(zigbee_node()), "online 14972");
+  zigbee_leave();
+  run(2000);
+  expect("leaving alone doesn't search", state(), "no_network");
   alive = false;
   resets++;
   run(15000);

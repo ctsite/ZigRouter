@@ -20,6 +20,7 @@ somebody built, which is offered the official one. A file for it is judged as
 the device would, by the signature tools/sign.py makes, unless --fail refuses
 all of them. --silent is a coordinator that confirms nothing, --alone a router
 that hears no device of its network, --client a computer on the serial bridge.
+--old is a module that still has the network it ran as a coordinator.
 """
 import argparse
 import json
@@ -41,7 +42,7 @@ OUT = Path(tempfile.mkdtemp(prefix="zigrouter-mock-"))
 class Device:
     def __init__(self, a):
         self.a, self.t0 = a, time.time()
-        self.state, self.error, self.until, self.then = a.state, "", 0, None
+        self.state, self.error, self.until, self.then = ("no_network", "was_coordinator", 0, None) if a.old else (a.state, "", 0, None)
         self.interval, self.lang, self.bridge = 300, "", False
         self.hostname, self.signed_only, self.own, self.channel = "", True, a.own, "beta" if a.beta else "stable"
         self.ping_id, self.ping_at = 0, 0
@@ -241,12 +242,17 @@ class Device:
             if "index" in b:
                 join()
             else:
-                self.error = ""
-                self.search_at = time.time()
-                if self.a.closed:
-                    self.go("scanning", 32, lambda: self.end("no_network", "not_open"))
+                def search():
+                    self.search_at = time.time()
+                    if self.a.closed:
+                        self.go("scanning", 32, lambda: self.end("no_network", "not_open"))
+                    else:
+                        self.go("scanning", 8, join)
+                old, self.error = self.error == "was_coordinator", ""
+                if old:
+                    self.go("leaving", 1.5, search)
                 else:
-                    self.go("scanning", 8, join)
+                    search()
         elif path == "/api/zigbee" and act == "leave":
             self.map_at = self.ok = self.failed = 0
             self.a.alone = self.a.silent = False
@@ -358,7 +364,7 @@ if __name__ == "__main__":
     p.add_argument("--closed", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--auto", type=float, default=0)
-    for flag in ("--hotspot", "--silent", "--alone", "--client", "--own", "--limited", "--beta"):
+    for flag in ("--hotspot", "--silent", "--alone", "--client", "--own", "--limited", "--beta", "--old"):
         p.add_argument(flag, action="store_true")
     DEV = Device(p.parse_args())
     print("http://127.0.0.1:%d/" % DEV.a.port, flush=True)

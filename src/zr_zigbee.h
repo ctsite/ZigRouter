@@ -13,7 +13,9 @@ static const uint16_t ZR_CLUSTER = 0xFCA0;
 void zigbee_begin();
 void zigbee_loop();
 
-bool zigbee_join();                          // searches for 30 s; joins when exactly one network is open
+// Searches for 30 s and joins when exactly one network is open. A network the
+// module still holds as its coordinator is left first, and is gone then.
+bool zigbee_join();
 bool zigbee_join_found(uint8_t index);       // picks one of the networks the scan listed
 bool zigbee_leave();
 void zigbee_report_soon();
