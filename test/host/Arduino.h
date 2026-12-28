@@ -17,6 +17,7 @@ class Print;
 uint32_t millis();
 uint64_t micros64();
 void delay(uint32_t ms);
+inline void yield() {}
 struct EspClass {
   uint32_t getFlashChipRealSize() { return 2097152; }
   uint32_t getFreeSketchSpace() { return 1048576; }

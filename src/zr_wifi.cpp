@@ -88,6 +88,12 @@ void wifi_begin() {
   WiFi.setAutoReconnect(true);
   WiFi.hostname(hostname);
   WiFi.mode(WIFI_STA);
+  // The SDK keeps this one in its own part of the flash, whatever persistent()
+  // says: a slower mode chosen in Tasmota ("Wifi 2" or "Wifi 3") would stay.
+  if (WiFi.getPhyMode() != WIFI_PHY_MODE_11N) {
+    zlog("wifi", "802.11n again, was mode %u", (unsigned)WiFi.getPhyMode());
+    WiFi.setPhyMode(WIFI_PHY_MODE_11N);
+  }
 
   h_ip = WiFi.onStationModeGotIP([](const WiFiEventStationModeGotIP &e) {
     joined_at = millis();

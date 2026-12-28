@@ -301,6 +301,7 @@ void names_send(void (*piece)(const char *text, size_t size)) {
   while ((n = f.read((uint8_t *)part, sizeof(part))) > 0) piece(part, n);
 }
 
+const char *names_file() { return PATH; }
 void names_begin() { LittleFS.remove(TMP); }
 
 void names_status(JsonObject o) {

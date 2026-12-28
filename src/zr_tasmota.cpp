@@ -65,6 +65,7 @@ bool tasmota_parse(const uint8_t *s, size_t len, TasmotaWifi *out) {
   }
   out->version = version;
   out->save_flag = rd32(s + OFF_SAVE_FLAG);
+  out->crc = rd32(s + OFF_CRC32);
   return out->ssid[0][0] || out->ssid[1][0];
 }
 

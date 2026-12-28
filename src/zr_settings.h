@@ -30,6 +30,11 @@ void settings_set_signed_only(bool on);
 bool settings_beta();
 void settings_set_beta(bool on);
 
+// Removes every file but this firmware's own, folders included: Tasmota's file
+// system lies where ours does, so its files are still there after the switch.
+// Returns how many went.
+uint16_t settings_clear_foreign();
+
 // Erases every setting: the file system, the SDK's own Wi-Fi config, and
 // the settings Tasmota left behind (or the next start would bring its
 // Wi-Fi back). The caller restarts afterwards.

@@ -5,10 +5,13 @@
 #include <deque>
 #include <fstream>
 #include <iterator>
+#include <set>
+#include <stdexcept>
 #include <vector>
 
 #include "Arduino.h"
 #include "Updater.h"
+#include "zr_clear.h"
 #include "zr_efr32.h"
 #include "zr_ezsp.h"
 #include "zr_log.h"
@@ -17,6 +20,7 @@
 #include "zr_names.h"
 #include "zr_origin.h"
 #include "zr_settings.h"
+#include "zr_tasmota.h"
 #include "zr_upload.h"
 #include "zr_version.h"
 #include "zr_zigbee.h"
@@ -488,8 +492,97 @@ static void test_version() {
     expect(("not a version: " + std::string(odd)).c_str(), version_newer(odd, "0.0.0") ? "newer" : "no", "no");
 }
 
+// A sector of settings as Tasmota writes it.
+static std::string tasmota_sector(const char *ssid, const char *password, uint32_t count, uint32_t version = 0x0D040003) {
+  std::string s(4096, 0);
+  auto put = [&](size_t at, uint32_t v, int bytes) { for (int i = 0; i < bytes; i++) s[at + i] = (char)(v >> (8 * i)); };
+  put(0, 4617, 2), put(2, 4096, 2), put(4, count, 4), put(8, version, 4);
+  size_t at = 0x17;
+  for (const char *text : {"http://ota", "cmnd", "stat", "tele", ssid, "", password, "", "tasmota-7C2E"}) {
+    memcpy(&s[at], text, strlen(text));
+    at += strlen(text) + 1;
+  }
+  uint32_t crc = 0;  // where Tasmota starts, unlike others
+  for (int i = 0; i < 4092; i++) {
+    crc ^= (uint8_t)s[i];
+    for (int j = 0; j < 8; j++) crc = (crc >> 1) ^ (crc & 1 ? 0xEDB88320 : 0);
+  }
+  put(4092, ~crc, 4);
+  return s;
+}
+static void test_tasmota() {
+  auto read = [](const std::string &s, TasmotaWifi &t) { return tasmota_parse((const uint8_t *)s.data(), s.size(), &t); };
+  TasmotaWifi a, b;
+  std::string one = tasmota_sector("Home", "secret", 7);
+  expect("Tasmota's settings", read(one, a) ? std::string(a.ssid[0]) + "/" + a.password[0] + "/" + a.hostname : "refused", "Home/secret/tasmota-7C2E");
+  expect("the same with another count", read(tasmota_sector("Home", "secret", 8), b) && b.save_flag == 8 && a.crc != b.crc ? "another checksum" : "no", "another checksum");
+  one[100] ^= 1;
+  expect("damaged ones", read(one, b) ? "taken" : "refused", "refused");
+  expect("none without a network", read(tasmota_sector("", "", 7), b) ? "taken" : "refused", "refused");
+  auto ran = [](bool wifi, bool marked, uint32_t mark, uint32_t crc) { return std::string(tasmota_ran(wifi, marked, mark, crc) ? "takes" : "keeps"); };
+  expect("the first start after Tasmota", ran(false, false, 0, 5), "takes");
+  expect("every start after that", ran(true, true, 5, 5), "keeps");
+  expect("after an update from a version that kept no mark", ran(true, false, 0, 5), "keeps");
+  expect("Tasmota ran here again", ran(true, true, 5, 6), "takes");
+  expect("Tasmota after an installation by cable", ran(true, true, 0, 6), "takes");
+  expect("the hotspot was used, but no network chosen", ran(false, true, 5, 5), "takes");
+}
+
+// The ways of the core's LittleFS that matter here: a folder goes with its last
+// file, and a list of one that isn't there is its parent's, by the first letters.
+struct FakeFs {
+  std::set<std::string> files, folders;
+  std::string stuck;  // can't be removed
+  int lists = 0;
+  struct Dir {
+    std::vector<std::pair<std::string, bool>> all;
+    int at = -1;
+    bool next() { return ++at < (int)all.size(); }
+    std::string fileName() { return all[at].first; }
+    bool isDirectory() { return all[at].second; }
+  };
+  bool exists(const std::string &p) { return files.count(p) || folders.count(p); }
+  Dir openDir(std::string dir) {
+    if (++lists > 1000) throw std::runtime_error("never ends");
+    std::string filter;
+    if (!dir.empty() && !folders.count(dir)) filter = dir.substr(dir.rfind('/') + 1), dir = dir.substr(0, dir.rfind('/'));
+    Dir d;
+    for (int folder = 0; folder < 2; folder++)
+      for (const std::string &p : folder ? folders : files)
+        if (p.rfind('/') == dir.size() && !p.compare(0, dir.size(), dir) && !p.compare(dir.size() + 1, filter.size(), filter)) d.all.push_back({p.substr(dir.size() + 1), folder});
+    return d;
+  }
+  bool remove(const std::string &p) {
+    if (p == stuck || !exists(p) || (folders.count(p) && !openDir(p).all.empty())) return false;
+    files.erase(p), folders.erase(p);
+    const std::string parent = p.substr(0, p.rfind('/'));
+    if (!parent.empty()) remove(parent);
+    return true;
+  }
+  bool rmdir(const std::string &p) { return remove(p); }
+};
+static std::string cleared(FakeFs fs) {
+  uint16_t gone = 0;
+  try { gone = clear_folder(fs, "", [](const std::string &n) { return n == "settings.json" || n == "names.json"; }); }
+  catch (const std::exception &e) { return e.what(); }
+  std::string left = std::to_string(gone) + " gone, left:";
+  for (const auto *all : {&fs.files, &fs.folders}) for (const std::string &p : *all) left += " " + p;
+  return left;
+}
+static void test_clear() {
+  expect("an empty file system", cleared({}), "0 gone, left:");
+  expect("only our files", cleared({{"/names.json", "/settings.json"}, {}}), "0 gone, left: /names.json /settings.json");
+  expect("Tasmota's files", cleared({{"/.settings", "/.settings.lkg", "/.drvset001", "/zbv4", "/autoexec.bat"}, {}}), "5 gone, left:");
+  expect("beside ours", cleared({{"/.settings", "/names.json", "/names.tmp", "/settings.json", "/zbdata"}, {}}), "3 gone, left: /names.json /settings.json");
+  expect("folders, some empty", cleared({{"/s/settings.json", "/s/t/u", "/settings.json", "/sx"}, {"/e", "/s", "/s/t"}}), "3 gone, left: /settings.json");
+  expect("folders that begin alike", cleared({{"/a/x", "/ab/y", "/settings.json"}, {"/a", "/ab"}}), "2 gone, left: /settings.json");
+  expect("a file that doesn't go", cleared({{"/a/b", "/settings.json"}, {"/a"}, "/a/b"}), "0 gone, left: /a/b /settings.json /a");
+}
+
 int main(int, char **argv) {
   test_version();
+  test_tasmota();
+  test_clear();
   test_origin();
   test_image();
   test_upload();

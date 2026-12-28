@@ -21,16 +21,34 @@ static const uint8_t PIN_LED_LINK = 13; // blue, active low
 static const uint8_t PIN_BUTTON = 16;   // pressed = low
 static bool button_armed = false;       // only when the pin idles high at boot
 
-// First start after Tasmota: take its Wi-Fi so the device comes back on the
-// same network. Only when this firmware has no network of its own.
+// First start after Tasmota, or after it ran here again: take its Wi-Fi so the
+// device comes back on the same network, and remove its files. Its settings in
+// the flash stay for the way back, so their checksum tells the next time.
 static void migrate_from_tasmota() {
-  if (settings_wifi_ssid().length()) return;
+  static const char MARK[] = "tasmota";
+  const bool have = settings_wifi_ssid().length(), marked = g_settings[MARK].is<uint32_t>();
   TasmotaWifi t;
   uint32_t where = tasmota_read_wifi(&t);
   if (!where) {
-    zlog("boot", "no Tasmota settings found");
+    if (!have) zlog("boot", "no Tasmota settings found");
+    if (marked) return;
+    g_settings[MARK] = 0;
+    settings_save();
     return;
   }
+  const uint32_t mark = g_settings[MARK] | 0u;
+  if (!tasmota_ran(have, marked, mark, t.crc)) {
+    if (!marked) {
+      g_settings[MARK] = t.crc;
+      settings_save();
+    }
+    memset(&t, 0, sizeof(t));
+    return;
+  }
+  if (have) zlog("boot", "Tasmota ran here again");
+  uint16_t gone = settings_clear_foreign();
+  if (gone) zlog("boot", "%u files of Tasmota's removed", gone);
+  g_settings[MARK] = t.crc;
   int i = t.ssid[0][0] ? 0 : 1;
   settings_set_wifi(t.ssid[i], t.password[i]);
   if (settings_wifi_ssid() != t.ssid[i]) zlog("boot", "Wi-Fi from Tasmota could not be stored");

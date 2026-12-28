@@ -45,6 +45,8 @@ A first image that doesn't start means opening the case and writing the flash ov
 
 If it can't join your Wi-Fi network, it opens the hotspot `ZigRouter-XXXX`, which leads to its setup page.
 
+The first start takes over Tasmota's Wi-Fi network and removes its files, lists of Zigbee devices included. Tasmota's settings stay in the flash for the way back, until Erase All Settings. When Tasmota has run on the bridge again in between, ZigRouter takes its network anew and keeps its own other settings.
+
 ## Updates
 
 The bridge asks GitHub once a day for a new version. A green dot on the Settings tab says there is one, on every page; nothing is installed until you press the button there. **Channel** there chooses what it is offered: Stable has releases only, Beta also the versions before them, `x.y.z-beta.n`, which have been tested less.

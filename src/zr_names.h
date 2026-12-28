@@ -8,6 +8,7 @@
 #include <ArduinoJson.h>
 
 void names_begin();
+const char *names_file();  // where the names are kept
 void names_loop();
 // All of them. The old ones and the old address stay until that worked. No
 // host: the stored one. "" when it started, else why not.

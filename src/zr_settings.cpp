@@ -7,6 +7,7 @@ extern "C" {
 #include <spi_flash.h>
 }
 
+#include "zr_clear.h"
 #include "zr_log.h"
 #include "zr_names.h"
 
@@ -95,6 +96,10 @@ bool settings_beta() { return g_settings["channel"] == "beta"; }
 void settings_set_beta(bool on) {
   if (on) g_settings["channel"] = "beta";
   else g_settings.remove("channel");
+}
+
+uint16_t settings_clear_foreign() {
+  return clear_folder(LittleFS, "", [](const String &name) { return name == PATH + 1 || name == names_file() + 1; });
 }
 
 void settings_factory_reset() {
