@@ -1,0 +1,17 @@
+{
+  "en": [
+    "A module that was a coordinator is no longer shown as relaying. Joining asks before it deletes the old network",
+    "Tasmota's leftover files are removed, also where the switch was long ago. Switching again takes its Wi-Fi network",
+    "A slower Wi-Fi mode set in Tasmota no longer stays"
+  ],
+  "zh-Hant": [
+    "當過協調器的模組不再顯示為轉送中。加入你的網路時，會先問過再刪除舊網路",
+    "會刪除 Tasmota 留下的檔案，之前就換過來的裝置也一樣；再次換過來時，也會沿用它的 Wi-Fi",
+    "在 Tasmota 設過的較慢 Wi-Fi 模式不會再留著"
+  ],
+  "ja": [
+    "コーディネーターだったモジュールを中継中と表示しません。参加時に確認のうえ古いネットワークを削除します",
+    "Tasmota が残したファイルを、以前に切り替えた機器でも削除し、再度の切り替えではその Wi-Fi を引き継ぎます",
+    "Tasmota で設定した遅い Wi-Fi モードが残りません"
+  ]
+}
