@@ -21,7 +21,7 @@ static const uint8_t PIN_LED_LINK = 13; // blue, active low
 static const uint8_t PIN_BUTTON = 16;   // pressed = low
 static bool button_armed = false;       // only when the pin idles high at boot
 
-static bool tasmota_files = false;  // there may be some to remove, once somebody can reach the device
+static const char CLEARED[] = "cleared";  // in the settings, once Tasmota's files are gone
 
 // First start after Tasmota, or after it ran here again: take its Wi-Fi so the
 // device comes back on the same network. Its settings in the flash stay for the
@@ -48,7 +48,7 @@ static void migrate_from_tasmota() {
     return;
   }
   if (have) zlog("boot", "Tasmota ran here again");
-  tasmota_files = true;
+  g_settings.remove(CLEARED);
   g_settings[MARK] = t.crc;
   int i = t.ssid[0][0] ? 0 : 1;
   settings_set_wifi(t.ssid[i], t.password[i]);
@@ -63,14 +63,20 @@ static void migrate_from_tasmota() {
   memset(&t, 0, sizeof(t));
 }
 
-// Not during the start: whatever went wrong here would then do so at every
-// start, before the page or the hotspot are there. This way it is tried once,
-// with the Wi-Fi network stored already, unless the files left no room for it.
+// Once after Tasmota, and once on a device whose earlier version left the files
+// there. Not during the start: whatever went wrong here would then do so at
+// every start, before the page or the hotspot are there. So it waits for those,
+// and is noted as done before it begins.
 static void tasmota_files_loop() {
-  if (!tasmota_files || names_busy() || !(wifi_connected() || wifi_hotspot_on())) return;
-  tasmota_files = false;
-  zlog("boot", "%u files of Tasmota's removed", settings_clear_foreign());
-  settings_save();
+  static bool done = false;
+  if (done || names_busy() || !(wifi_connected() || wifi_hotspot_on())) return;
+  done = true;
+  if (g_settings[CLEARED] | false) return;
+  g_settings[CLEARED] = true;
+  const bool saved = settings_save();
+  uint16_t gone = settings_clear_foreign();
+  if (gone) zlog("boot", "%u files of Tasmota's removed", gone);
+  if (gone || !saved) settings_save();  // they may have left no room for it
 }
 
 enum class Blue : uint8_t { Off, Dim, Full };
