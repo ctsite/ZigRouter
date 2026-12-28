@@ -21,9 +21,11 @@ static const uint8_t PIN_LED_LINK = 13; // blue, active low
 static const uint8_t PIN_BUTTON = 16;   // pressed = low
 static bool button_armed = false;       // only when the pin idles high at boot
 
+static bool tasmota_files = false;  // there may be some to remove, once somebody can reach the device
+
 // First start after Tasmota, or after it ran here again: take its Wi-Fi so the
-// device comes back on the same network, and remove its files. Its settings in
-// the flash stay for the way back, so their checksum tells the next time.
+// device comes back on the same network. Its settings in the flash stay for the
+// way back, so their checksum tells the next time.
 static void migrate_from_tasmota() {
   static const char MARK[] = "tasmota";
   const bool have = settings_wifi_ssid().length(), marked = g_settings[MARK].is<uint32_t>();
@@ -46,8 +48,7 @@ static void migrate_from_tasmota() {
     return;
   }
   if (have) zlog("boot", "Tasmota ran here again");
-  uint16_t gone = settings_clear_foreign();
-  if (gone) zlog("boot", "%u files of Tasmota's removed", gone);
+  tasmota_files = true;
   g_settings[MARK] = t.crc;
   int i = t.ssid[0][0] ? 0 : 1;
   settings_set_wifi(t.ssid[i], t.password[i]);
@@ -60,6 +61,16 @@ static void migrate_from_tasmota() {
        (unsigned)(t.version >> 24), (unsigned)((t.version >> 16) & 0xFF), (unsigned)((t.version >> 8) & 0xFF),
        (unsigned)where);
   memset(&t, 0, sizeof(t));
+}
+
+// Not during the start: whatever went wrong here would then do so at every
+// start, before the page or the hotspot are there. This way it is tried once,
+// with the Wi-Fi network stored already, unless the files left no room for it.
+static void tasmota_files_loop() {
+  if (!tasmota_files || names_busy() || !(wifi_connected() || wifi_hotspot_on())) return;
+  tasmota_files = false;
+  zlog("boot", "%u files of Tasmota's removed", settings_clear_foreign());
+  settings_save();
 }
 
 enum class Blue : uint8_t { Off, Dim, Full };
@@ -157,5 +168,6 @@ void loop() {
   ota_loop();
   leds_loop();
   button_loop();
+  tasmota_files_loop();
   delay(1);  // lets the processor rest until something happens
 }
