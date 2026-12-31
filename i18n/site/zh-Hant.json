@@ -87,7 +87,7 @@
   "fam.h": "家裡也有冷氣，或 ZBBridge Pro？",
   "fam.p": "同一位作者還有這兩個專案，一樣免費、開源，各自獨立，不用搭配 ZigRouter。",
   "fam.1": "讓冷氣加入 HomeKit 或 Matter",
-  "fam.1p": "用一片平價 ESP32，為相容的大金、三菱電機、三菱重工、Panasonic 和日立冷氣，以及 Dyson 風扇加上 HomeKit 或 Matter。原廠 App 和遙控器照常使用。",
+  "fam.1p": "用一片平價 ESP32，為相容的大金、三菱電機、三菱重工、Panasonic 和日立冷氣、Airzone 控制器，以及 Dyson 風扇加上 HomeKit 或 Matter。原廠 App 和遙控器照常使用。",
   "fam.1n": "要另外準備一片 ESP32，想支援所有品牌就選有 PSRAM 的 ESP32-S3。它不能裝在 ZBBridge 上，也不能控制 Zigbee 裝置。",
   "fam.1g": "前往 KazeBridge32 網站",
   "fam.2": "不靠伺服器管理 Zigbee 裝置",

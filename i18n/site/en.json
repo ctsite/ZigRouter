@@ -87,7 +87,7 @@
   "fam.h": "Got an air conditioner or a ZBBridge Pro at home too?",
   "fam.p": "The same author makes two more projects. They are free and open source like this one, and work on their own, without ZigRouter.",
   "fam.1": "HomeKit or Matter for your air conditioner",
-  "fam.1p": "Adds HomeKit or Matter to compatible Daikin, Mitsubishi Electric, Mitsubishi Heavy Industries, Panasonic and Hitachi air conditioners and Dyson fans, with one low-cost ESP32. The maker's app and the remote keep working.",
+  "fam.1p": "Adds HomeKit or Matter to compatible Daikin, Mitsubishi Electric, Mitsubishi Heavy Industries, Panasonic and Hitachi air conditioners, Airzone controllers and Dyson fans, with one low-cost ESP32. The maker's app and the remote keep working.",
   "fam.1n": "It needs an ESP32 board of its own; for all the brands, choose an ESP32-S3 with PSRAM. It doesn't run on a ZBBridge, and it doesn't control Zigbee devices.",
   "fam.1g": "Visit the KazeBridge32 site",
   "fam.2": "Zigbee devices without a server",
