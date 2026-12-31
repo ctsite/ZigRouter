@@ -61,7 +61,7 @@
   "path.2p": "It stays a Zigbee device, without Wi-Fi and without pairing again. This is for lamps, plugs and wall switches with steady power. Battery devices sleep most of the time and aren't reached this way.",
   "path.3": "Signed, and done only once",
   "path.3p": "Every message between the two is signed, and none is carried out twice. They aren't encrypted, so door locks, alarm keypads and network keys never go this way.",
-  "path.need": "It takes ZigRouter 0.8.0 or later and a bridge that supports it, so far only {nami} from 0.14.0 on. Both have to be in the same Zigbee network and on the same home network. This is new: the path worked in our tests, but it hasn't had to step in for real yet.",
+  "path.need": "It takes ZigRouter 0.8.0 or later and a bridge that supports it, so far only {nami} from 0.14.0 on. Both have to be in the same Zigbee network and on the same home network. This is new: the path has already stepped in when Zigbee failed in everyday use, but only a few times so far.",
   "feat.h": "What you get besides range",
   "feat.1": "Reports to the coordinator",
   "feat.1p": "Uptime, the signal toward the next hop, the number of children and the firmware versions, at an interval you choose.",
