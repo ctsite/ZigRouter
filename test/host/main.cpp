@@ -341,6 +341,13 @@ static void until(uint16_t id) {
 }
 // The unit is busy with something else and looks at nothing.
 static void stall(uint32_t ms) { now_ms += ms; }
+// Texts joined from left to right. With +, a compiler may make the last one first.
+static std::string in_order(std::initializer_list<std::string> parts) {
+  std::string s;
+  for (auto &p : parts) s += p;
+  return s;
+}
+
 static void expect(const char *what, const std::string &got, const std::string &want) {
   printf("%s %s: %s\n", got == want ? "ok  " : "FAIL", what, got.c_str());
   if (got != want) exit(1);
@@ -846,17 +853,17 @@ static void test_relay() {
   };
   const std::string no = "5a52018ee1e2e3e4e5e6e7e800000000";
   expect("a hello then", why(), no + "025a5a5a5a5a5a5a5a ");
-  expect("a key from another device", key_from(0x4711, k) + (relay_has ? ", kept" : ", ignored"), "126, ignored");
+  expect("a key from another device", in_order({key_from(0x4711, k), (relay_has ? ", kept" : ", ignored")}), "126, ignored");
   expect("a key of another length", key_from(0, {1, 2, 3}), "133");
   expect("no address in the report before", after_name, "");
-  expect("the bridge's key", key_from(0, k) + ", " + std::to_string(relay_writes), "0, 1");
+  expect("the bridge's key", in_order({key_from(0, k), ", ", std::to_string(relay_writes)}), "0, 1");
   expect("which hears the address at once", after_name, "0900231401a8c0");
   int told = names_sent;
   address++;
   run(5000);
   expect("and of another one, once", after_name + " " + std::to_string(names_sent - told), "0900231501a8c0 1");
   address--;
-  expect("the same again isn't written", key_from(0, k) + ", " + std::to_string(relay_writes), "0, 1");
+  expect("the same again isn't written", in_order({key_from(0, k), ", ", std::to_string(relay_writes)}), "0, 1");
   zigbee_report_soon();
   run(3000);
   expect("the address follows the hostname", after_name, "0900231401a8c0");
@@ -886,7 +893,7 @@ static void test_relay() {
   expect("damaged and foreign packets", std::to_string(to_bridge.size()) + " answers", "0 answers");
   give(packet(0x01, Bytes(8), 0, mine));
   run(100);
-  expect("its hello once more, late", std::to_string(to_bridge.size()) + " answers, " + ping(), "0 answers, pong, linked");
+  expect("its hello once more, late", in_order({std::to_string(to_bridge.size()), " answers, ", ping()}), "0 answers, pong, linked");
   give(packet(0x02, first == units ? Bytes(8, 7) : first, 9, {}));
   run(50);
   Bytes other(8, 7);
@@ -916,7 +923,7 @@ static void test_relay() {
 
   // To the devices.
   lamp.on = 0;
-  expect("on", sent_on(sending({0x11, 7, 1})) + (lamp.on ? ", on" : ", off"), "delivered, 1x, on");
+  expect("on", in_order({sent_on(sending({0x11, 7, 1})), (lamp.on ? ", on" : ", off")}), "delivered, 1x, on");
   heard_now();
   expect("a toggle", sent_on(sending({0x11, 8, 2})), "delivered, 1x");
   Bytes same = sending({0x11, 9, 0});
@@ -924,13 +931,13 @@ static void test_relay() {
   expect("the same packet twice at once", sent_on(same), "working, delivered, 1x");
   expect("and later", sent_on(same), "delivered, 0x");
   heard_now();
-  expect("a read", sent_on(sending({0x00, 10, 0, 0, 0})) + ", " + heard_now(), "delivered, 1x, 0006:180a010000001000");
+  expect("a read", in_order({sent_on(sending({0x00, 10, 0, 0, 0})), ", ", heard_now()}), "delivered, 1x, 0006:180a010000001000");
   expect("confirmed, it isn't told again", (run(9000), heard_now()), "nothing");
   give(sending({0x00, 11, 0, 0, 0}));
   give(sending({0x00, 12, 0, 0, 0}, LAMP, 8));
   give(sending({0x00, 13, 0, 7, 0}, LAMP, 0x300));
   run(100);
-  expect("three at once", results() + "; " + heard_now(), "delivered, delivered, delivered; 0006:180b010000001000 0008:180c0100000020" + hexed({lamp.level}) + " 0300:180d010700002" + "1" + hexed({(uint8_t)lamp.mireds, (uint8_t)(lamp.mireds >> 8)}) + "08000030" + hexed({lamp.mode}));
+  expect("three at once", in_order({results(), "; ", heard_now()}), "delivered, delivered, delivered; 0006:180b010000001000 0008:180c0100000020" + hexed({lamp.level}) + " 0300:180d010700002" + "1" + hexed({(uint8_t)lamp.mireds, (uint8_t)(lamp.mireds >> 8)}) + "08000030" + hexed({lamp.mode}));
 
   // What isn't carried.
   Bytes longest(82, 0), longer(83, 0);
@@ -938,7 +945,7 @@ static void test_relay() {
   expect("the longest", sent_on(sending(longest)), "delivered, 1x");
   heard_now();
   expect("one byte more", sent_on(sending(longer), 100), "not allowed, 0x");
-  expect("far more", sent_on(sending(Bytes(101, 0)), 100) + "; " + sent_on(sending(Bytes(209, 0)), 100), "not allowed, 0x; not allowed, 0x");
+  expect("far more", in_order({sent_on(sending(Bytes(101, 0)), 100), "; ", sent_on(sending(Bytes(209, 0)), 100)}), "not allowed, 0x; not allowed, 0x");
   for (int c : {0x0019, 0x0015, 0x0021, 0x0800, 0x1000, 0x0101, 0x0501}) {
     char what[32];
     snprintf(what, sizeof(what), "cluster 0x%04X", c);
@@ -953,8 +960,8 @@ static void test_relay() {
     return sending(b, LAMP, request, 3000, 0, 0);
   };
   before = messages;
-  expect("a binding to this unit", sent_on(bind(LAMP, 0x5A5A5A5A5A5A5A5A), 100) + ", " + heard_now(), "delivered, 0x, 8021:3100");
-  expect("undone", sent_on(bind(LAMP, 0x5A5A5A5A5A5A5A5A, 0x22), 100) + ", " + heard_now(), "delivered, 0x, 8022:3100");
+  expect("a binding to this unit", in_order({sent_on(bind(LAMP, 0x5A5A5A5A5A5A5A5A), 100), ", ", heard_now()}), "delivered, 0x, 8021:3100");
+  expect("undone", in_order({sent_on(bind(LAMP, 0x5A5A5A5A5A5A5A5A, 0x22), 100), ", ", heard_now()}), "delivered, 0x, 8022:3100");
   expect("which go out once", std::to_string(messages - before), "2");
   expect("a binding to another", sent_on(bind(LAMP, 0x5B5A5A5A5A5A5A5A), 100), "not allowed, 0x");
   expect("a binding of another", sent_on(bind(LAMP + 1, 0x5A5A5A5A5A5A5A5A), 100), "not allowed, 0x");
@@ -983,7 +990,7 @@ static void test_relay() {
   for (int i = 0; i < 5; i++) give(sending({0x11, 1, 1}));
   before = lamp.commands;
   run(7000);
-  expect("five at once", results() + ", " + std::to_string(lamp.commands - before) + "x", "busy, undelivered, undelivered, undelivered, undelivered, 4x");
+  expect("five at once", in_order({results(), ", ", std::to_string(lamp.commands - before), "x"}), "busy, undelivered, undelivered, undelivered, undelivered, 4x");
   lamp.hears = true;
   Bytes early = sending({0x11, 1, 1});
   for (int i = 0; i < 9; i++) give(sending({0x11, 2, 1})), run(50);
@@ -996,7 +1003,7 @@ static void test_relay() {
   early = sending({0x11, 1, 1});
   Bytes later = sending({0x11, 1, 1});
   for (int i = 0; i < 30; i++) ping();
-  expect("31 behind the newest", sent_on(later, 100) + " " + sent_on(early, 100), "delivered, 1x delivered, 1x");
+  expect("31 behind the newest", in_order({sent_on(later, 100), " ", sent_on(early, 100)}), "delivered, 1x delivered, 1x");
   early = sending({0x11, 1, 1});
   for (int i = 0; i < 32; i++) ping();
   expect("32 behind", sent_on(early, 100), "old, 0x");
@@ -1015,7 +1022,7 @@ static void test_relay() {
   before = lamp.commands;
   stall(6000);
   run(100);
-  expect("a toggle that waited too long", results() + ", " + std::to_string(lamp.commands - before) + "x", "expired, 0x");
+  expect("a toggle that waited too long", in_order({results(), ", ", std::to_string(lamp.commands - before), "x"}), "expired, 0x");
   expect("and once more", sent_on(toggle), "expired, 0x");
   give(sending({0x11, 1, 1}));
   stall(1500);
@@ -1028,10 +1035,10 @@ static void test_relay() {
   early = sending({0x11, 1, 2});
   Bytes ask(early.begin(), early.end() - 16);
   ask[16] = ask[17] = 0;
-  expect("asked for one that never came", sent_on(seal(ask)) + "; " + sent_on(early), "expired, 0x; expired, 0x");
+  expect("asked for one that never came", in_order({sent_on(seal(ask)), "; ", sent_on(early)}), "expired, 0x; expired, 0x");
   early = sending({0x11, 1, 1});
   ask = Bytes(early.begin(), early.end() - 16), ask[16] = ask[17] = 0;
-  expect("asked for one that did", sent_on(early) + "; " + sent_on(seal(ask)), "delivered, 1x; delivered, 0x");
+  expect("asked for one that did", in_order({sent_on(early), "; ", sent_on(seal(ask))}), "delivered, 1x; delivered, 0x");
   came(0x82), heard_now();
 
   // The lists are read anew every 20 s.
@@ -1069,14 +1076,14 @@ static void test_relay() {
   lamp.told = false;
   give(sending({0x11, 1, 1}));
   run(7000);
-  expect("the module doesn't say what became of it", results() + (relay_in_use() ? ", in use" : ""), "nothing, in use");
+  expect("the module doesn't say what became of it", in_order({results(), (relay_in_use() ? ", in use" : "")}), "nothing, in use");
   run(1500);
-  expect("which ends after a while", results() + (relay_in_use() ? ", in use" : ""), "undelivered");
+  expect("which ends after a while", in_order({results(), (relay_in_use() ? ", in use" : "")}), "undelivered");
   give(sending({0x11, 1, 1}));
   run(20);
   link_state = EzspLink::Failed;
   run(20000);
-  expect("the module restarts meanwhile", results() + ", " + state(), "undelivered, online");
+  expect("the module restarts meanwhile", in_order({results(), ", ", state()}), "undelivered, online");
   lamp.told = true;
   expect("and works again", sent_on(sending({0x11, 1, 1}), 2000), "delivered, 1x");
   until(0x79);
@@ -1088,14 +1095,14 @@ static void test_relay() {
   run(1000);
   updating = false;
   run(50);
-  expect("one that waited when an update began", results() + "; " + sent_on(early), "nothing; expired, 0x");
+  expect("one that waited when an update began", in_order({results(), "; ", sent_on(early)}), "nothing; expired, 0x");
   ping(), heard_now();
 
   // From the devices.
   incoming(0x0104, 6, 0x2222, {0x08, 0x33, 0x0A, 0, 0, 0x10, 1});
   before = messages;
   run(50);
-  expect("a report", heard_now(false) + (relay_in_use() ? ", in use" : ""), "0006:08330a00001001");
+  expect("a report", in_order({heard_now(false), (relay_in_use() ? ", in use" : "")}), "0006:08330a00001001");
   expect("the device gets its confirmation", std::to_string(messages - before), "1");
   run(5000);
   std::string again = heard_now(false);
@@ -1118,7 +1125,7 @@ static void test_relay() {
   before = messages;
   incoming(0x0104, 6, 0x2222, {0x18, 0x34, 0x0A, 0, 0, 0x10, 0});
   run(50);
-  expect("one that wants no confirmation", heard_now() + ", " + std::to_string(messages - before), "0006:18340a00001000, 0");
+  expect("one that wants no confirmation", in_order({heard_now(), ", ", std::to_string(messages - before)}), "0006:18340a00001000, 0");
   incoming(0x0104, 6, 0x2222, {0x11, 0x35, 0x02});
   run(50);
   expect("a switch's command", heard_now(), "0006:113502");
@@ -1127,7 +1134,7 @@ static void test_relay() {
   incoming(0x0104, 0x0501, 0x2222, {0x11, 0x38, 0x00, 0x03, 0x04, '1', '2', '3', '4', 0x00});
   incoming(0x0104, 6, 0x0000, {0x18, 0x37, 0x0A, 0, 0, 0x10, 1});
   run(50);
-  expect("neither a door lock, an alarm's keypad nor the coordinator", heard_now() + ", " + std::to_string(messages - before) + " confirmed", "nothing, 0 confirmed");
+  expect("neither a door lock, an alarm's keypad nor the coordinator", in_order({heard_now(), ", ", std::to_string(messages - before), " confirmed"}), "nothing, 0 confirmed");
   run(181000);
   for (int i = 0; i < 9; i++) incoming(0x0104, 6, 0x2222, {0x18, (uint8_t)i, 0x0A, 0, 0, 0x10, 1});
   run(50);
@@ -1195,10 +1202,10 @@ static void test_relay() {
   before = messages;
   incoming(0x0104, 6, 0x2222, {0x08, 0x41, 0x0A, 0, 0, 0x10, 1});
   run(1000);
-  expect("quiet while it updates", std::string(listens ? "listens, " : "closed, ") + heard_now() + ", " + std::to_string(messages - before) + " confirmed", "closed, nothing, 0 confirmed");
+  expect("quiet while it updates", in_order({std::string(listens ? "listens, " : "closed, "), heard_now(), ", ", std::to_string(messages - before), " confirmed"}), "closed, nothing, 0 confirmed");
   updating = false;
   run(50);
-  expect("and there again", std::string(listens ? "listens, " : "closed, ") + ping(), "listens, pong, linked");
+  expect("and there again", in_order({std::string(listens ? "listens, " : "closed, "), ping()}), "listens, pong, linked");
   came(0x82);
   relay_wanted = false;
   run(50);
@@ -1214,7 +1221,7 @@ static void test_relay() {
   give(packet(0x02, units, ++count, {}));
   run(50);
   expect("on again: the session is unknown", std::to_string(came(0x8F, &units).size()), "1");
-  expect("told to forget it", key_from(0, {}) + (relay_has ? ", kept" : ", gone"), "0, gone");
+  expect("told to forget it", in_order({key_from(0, {}), (relay_has ? ", kept" : ", gone")}), "0, gone");
   key_from(0, k);
   hello();
   ping();
@@ -1222,7 +1229,7 @@ static void test_relay() {
   give(sending({0x11, 1, 1}));
   run(50);
   bridge_key[0]++;
-  expect("another key while a message is out", key_from(0, Bytes(bridge_key, bridge_key + 16)) + (run(9000), to_bridge.clear(), ", " + hello()).substr(0, 4) + ", " + ping(), "0, 5a, pong, linked");
+  expect("another key while a message is out", in_order({key_from(0, Bytes(bridge_key, bridge_key + 16)), (run(9000), to_bridge.clear(), ", " + hello()).substr(0, 4), ", ", ping()}), "0, 5a, pong, linked");
   lamp.hears = true;
   expect("the next one", sent_on(sending({0x11, 1, 1})), "delivered, 1x");
   (void)fresh, (void)new_mine;
@@ -1439,7 +1446,7 @@ int main(int, char **argv) {
   expect("being removed doesn't", state() + (relay_has ? ", kept" : ", gone") + (relay_ready() ? ", ready" : ""), "no_network:removed, gone");
   zigbee_join();
   run(5000);
-  expect("and the bridge can hand over another", key_from(0, Bytes(bridge_key, bridge_key + 16)) + (relay_has ? ", kept" : ", gone"), "0, kept");
+  expect("and the bridge can hand over another", in_order({key_from(0, Bytes(bridge_key, bridge_key + 16)), (relay_has ? ", kept" : ", gone")}), "0, kept");
   zigbee_leave();
   run(500);
   network_id = 2, network_told = false;
