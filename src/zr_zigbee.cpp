@@ -731,7 +731,9 @@ static void online_loop() {
   }
   if (step || (int32_t)(now - refresh_at) >= 0) refresh_step();
   // Another address is told at once, but only once: the next report has it, too.
-  if (relay_ready() && wifi_address() && wifi_address() != address_told) send_name();
+  // And once more when the bridge falls silent: it looks for this unit less and
+  // less often, but at once when it hears from it.
+  if (relay_ready() && wifi_address() && (wifi_address() != address_told || relay_lost())) send_name();
   if ((int32_t)(now - report_due) < 0) return;
   if (!report_asked) {
     // Any answer from the coordinator brings a fresh RSSI for the report.

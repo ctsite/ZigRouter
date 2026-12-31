@@ -123,6 +123,9 @@ static struct Job {
   uint8_t result, lqi, tag;
   uint8_t *held;     // the packet's body, while the list of neighbors is read anew
   uint8_t held_len;
+  uint16_t node, cluster;  // to whom it went, to know the answer
+  uint8_t endpoint, number;
+  bool answered;
 } jobs[8];
 static uint32_t delivered_count = 0, failed_count = 0, heard_count = 0, used_at = 0;  // for the page
 static bool used = false;
@@ -166,6 +169,21 @@ static bool find(const uint8_t *eui, uint16_t &node, uint8_t &lqi) {
   return false;
 }
 
+// The general commands that answer one, with its own number. Anything else a
+// device sends has a number of the device's.
+static bool answers(uint8_t command) { return command == 0x01 || command == 0x04 || command == 0x07 || command == 0x0B; }
+// Behind a manufacturer's code, if there is one.
+static uint8_t number_at(const uint8_t *m) { return m[0] & 0x04 ? 3 : 1; }
+
+// Some lamps answer at once, and a second later the stack says that nothing was
+// delivered. Whoever answers a message has it.
+static void note_answer(uint16_t node, uint16_t cluster, uint8_t endpoint, const uint8_t *m, uint8_t n) {
+  uint8_t at = number_at(m);
+  if (n < at + 2 || (m[0] & 3) || !answers(m[at + 1])) return;
+  for (Job &j : jobs)
+    if (j.counter && j.result == WORKING && j.tag && j.node == node && j.cluster == cluster && j.endpoint == endpoint && j.number == m[at]) j.answered = true;
+}
+
 static void start(Job &j, const uint8_t *b, uint8_t n) {
   const uint8_t *eui = b + 2, *m = b + SEND_HEAD;
   uint16_t profile = get16(b + 10), cluster = get16(b + 12), node = 0;
@@ -184,6 +202,9 @@ static void start(Job &j, const uint8_t *b, uint8_t n) {
   }
   static uint8_t last = 0;
   j.tag = TAG | ++last;
+  // Zigbee's own requests have endpoint 0, which no device's answer has.
+  j.node = node, j.cluster = cluster, j.endpoint = endpoint, j.answered = false;
+  j.number = length > number_at(m) ? m[number_at(m)] : 0;
   // When it can't be told whether the module took it, it may have gone out.
   if (!zigbee_send(node, profile, cluster, endpoint, j.tag, m, length)) finish(j, UNDELIVERED);
   j.at = millis();
@@ -203,10 +224,12 @@ static void on_send(uint32_t counter, bool fresh, const uint8_t *b, uint16_t n) 
     else if (!slot || j.counter < slot->counter) slot = &j;
   }
   if (!fresh) {
-    Job gone = {counter, 0, 0, OLD, 0, 0, nullptr, 0};
+    Job gone = {};
+    gone.counter = counter, gone.result = OLD;
     return tell(gone);
   }
-  *slot = {counter, empty_at, get16(b), WORKING, 0, 0, nullptr, 0};
+  *slot = {};
+  slot->counter = counter, slot->at = empty_at, slot->ttl = get16(b);
   if (out >= AT_ONCE) return finish(*slot, TOO_MANY);
   start(*slot, b, n);
 }
@@ -214,7 +237,7 @@ static void on_send(uint32_t counter, bool fresh, const uint8_t *b, uint16_t n) 
 bool relay_sent(uint16_t tag, bool delivered) {
   if (!(tag & TAG)) return false;
   for (Job &j : jobs)
-    if (j.counter && j.result == WORKING && !j.held && j.tag == (tag & 0xFF)) finish(j, delivered ? DELIVERED : UNDELIVERED);
+    if (j.counter && j.result == WORKING && !j.held && j.tag == (tag & 0xFF)) finish(j, delivered || j.answered ? DELIVERED : UNDELIVERED);
   return true;
 }
 
@@ -259,6 +282,7 @@ static void pass_on(Heard &h) {
 }
 
 bool relay_heard(uint32_t at, uint16_t node, uint16_t profile, uint16_t cluster, uint8_t endpoint, uint8_t lqi, const uint8_t *m, uint8_t n) {
+  if (relay_ready() && profile && n) note_answer(node, cluster, endpoint, m, n);
   if (!relay_ready() || ota_busy() || !n || n > HEARD_MAX || (profile && !carried(cluster))) return false;
   Heard *h = (Heard *)malloc(sizeof(Heard) + n);
   if (!h) return false;
@@ -431,13 +455,20 @@ void relay_loop() {
     if (j.held) {
       start(j, j.held, j.held_len);
       if (j.result == WORKING && j.tag) free(j.held), j.held = nullptr;  // it is out
-    } else if (millis() - j.at > GIVE_UP) finish(j, UNDELIVERED);
+    } else if (millis() - j.at > GIVE_UP) finish(j, j.answered ? DELIVERED : UNDELIVERED);
   }
   uint32_t now = millis();
   while (waiting[0] && now - waiting[0]->at >= KEPT) drop(0);
   if (busy || !linked()) return;
   for (Heard *h : waiting)
     if (h && (!h->counter || (int32_t)(now - h->next) >= 0)) pass_on(*h);
+}
+
+bool relay_lost() {
+  static bool told = false;
+  if (linked() || !session.on || !relay_ready()) return told = false;
+  if (told || ota_busy()) return false;
+  return told = true;
 }
 
 void relay_status(JsonObject o) {

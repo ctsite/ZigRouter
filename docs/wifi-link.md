@@ -94,7 +94,7 @@ The message is sent once, by unicast, to a neighbor or a child, and never with a
 | Result | | Sent |
 |---|---|---|
 | 0 | Working on it: the same packet came twice | |
-| 1 | Delivered | yes |
+| 1 | Delivered: the device confirmed it, or answered it | yes |
 | 2 | Undelivered. That takes some 5 s from when it went out, and 8 s at most | yes |
 | 3 | Not near: not among the neighbors, silent for long, or a child that sleeps and would fetch the message too late | no |
 | 4 | ZigRouter isn't on its Zigbee network | no |
@@ -139,7 +139,7 @@ ZigRouter's own report comes this way too, when the coordinator didn't confirm i
 ## When an address changes
 
 - **The bridge's own** doesn't matter, as above.
-- **ZigRouter's** is reported over Zigbee. While that way is closed, the bridge asks for the hostname it knows, `<hostname>.local`, by mDNS: one question to 224.0.0.251, port 5353, from a port of its own, which ZigRouter answers directly. That works within one network segment.
+- **ZigRouter's** is reported over Zigbee, and once more when the link has been lost for 180 s, so that the bridge can look for it at once. While that way is closed, the bridge asks for the hostname it knows, `<hostname>.local`, by mDNS: one question to 224.0.0.251, port 5353, from a port of its own, which ZigRouter answers directly. That works within one network segment.
 - **The old one may belong to another device by then.** It doesn't have the key, so it can't answer.
 
 ## On other routers

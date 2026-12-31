@@ -27,6 +27,7 @@ uint8_t relay_key(const uint8_t *key, uint8_t len);
 bool relay_heard(uint32_t at, uint16_t node, uint16_t profile, uint16_t cluster, uint8_t endpoint, uint8_t lqi, const uint8_t *m, uint8_t n);
 bool relay_sent(uint16_t tag, bool delivered);  // false when the message wasn't the relay's
 
+bool relay_lost();    // once each time the bridge falls silent
 bool relay_in_use();  // a message to a device is on its way. Not one from a device: some report without a pause
 void relay_let_go();  // an update needs the memory: gives up what hasn't gone out yet
 

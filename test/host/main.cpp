@@ -52,7 +52,7 @@ uint32_t wifi_address() { return address; }
 int8_t wifi_signal() { return -64; }
 bool wifi_connected() { return true; }
 static std::string name_sent, after_name;
-static int names_sent = 0;
+static int names_sent = 0, reports_sent = 0;
 static RelayKey relay_stored;
 static bool relay_has = false, relay_wanted = true;
 static int relay_writes = 0;
@@ -218,6 +218,7 @@ static void sent(EzspFrame &q) {
     names_sent++;
     for (int i = 7 + p[6]; i < n; i++) after_name += "0123456789abcdef"[p[i] >> 4], after_name += "0123456789abcdef"[p[i] & 15];
   }
+  if (cluster == 0xFCA0 && n > 5 && p[2] == 0x0A && p[3] == 0 && p[4] == 0) reports_sent++;
   if (cluster == 0xFCA0 && n == 5 && p[2] == 0x0B) lamp.status = std::to_string(p[4]);
   printf("\n");
   if (dest == 0x2222 && profile == 0x0104) return to_lamp(cluster, options, tag & 0xFF, std::vector<uint8_t>(p, p + n));
@@ -940,9 +941,19 @@ static void test_relay() {
   run(50);
   heard_now();
   expect("an old packet doesn't change it", std::to_string(from_unit.ip - HOME) + ":" + std::to_string(from_unit.port), "1:6000");
-  run(181000);
+  auto extra = [] { return names_sent - reports_sent; };  // each report has the name and the address after it
+  int told_then = extra();
+  run(170000);
+  expect("the bridge has said nothing for a while", about() + ", " + std::to_string(extra() - told_then) + " told", "linked, 0 told");
+  run(11000);
   expect("lost when nothing comes", about(), "idle");
+  expect("which tells the address once", std::to_string(extra() - told_then) + " " + after_name, "1 0900231401a8c0");
+  run(200000);
+  expect("and not again", std::to_string(extra() - told_then), "1");
   expect("and there again", ping(), "pong, linked");
+  run(181000);
+  expect("lost once more, told once more", about() + ", " + std::to_string(extra() - told_then), "idle, 2");
+  expect("and back", ping(), "pong, linked");
 
   // To the devices.
   lamp.on = 0;
@@ -1009,6 +1020,37 @@ static void test_relay() {
   lamp.near = true, lamp.age = 3, lamp.hears = false;
   run(21000);
   expect("near but deaf", sent_on(sending({0x11, 1, 1}), 6000), "undelivered, 1x");
+  lamp.hears = true;
+  // It answers, and the stack says all the same that nothing was delivered.
+  lamp.confirms = false;
+  Bytes denied = sending({0x00, 0x51, 0, 0, 0});
+  std::string at_once = sent_on(denied);
+  expect("an answer alone is no result yet", in_order({at_once, ", ", heard_now()}), "nothing, 1x, 0006:185101000000100" + std::to_string(lamp.on));
+  expect("but proves the delivery", (run(5000), results()), "delivered");
+  expect("also when asked again", sent_on(denied), "delivered, 0x");
+  auto after = [&](std::vector<uint8_t> m, Bytes command = {0x11, 0x52, 1}, uint16_t from = 0x2222, uint16_t cluster = 6) {
+    give(sending(command));
+    run(100);
+    incoming(0x0104, cluster, from, m);
+    run(5000);
+    heard_now();
+    return results();
+  };
+  expect("a default response", after({0x18, 0x52, 0x0B, 1, 0}), "delivered");
+  expect("one with a maker's code", after({0x1C, 0x02, 0x10, 0x53, 0x0B, 1, 0}, {0x11, 0x53, 1}), "delivered");
+  expect("the answer to another message", after({0x18, 0x50, 0x0B, 1, 0}), "undelivered");
+  expect("a report with the same number", after({0x18, 0x52, 0x0A, 0, 0, 0x10, 1}), "undelivered");
+  expect("a command with the same number", after({0x19, 0x52, 0x01, 1, 0}), "undelivered");
+  expect("another device's answer", after({0x18, 0x52, 0x0B, 1, 0}, {0x11, 0x52, 1}, 0x1111), "undelivered");
+  expect("one from another cluster", after({0x18, 0x52, 0x0B, 1, 0}, {0x11, 0x52, 1}, 0x2222, 8), "undelivered");
+  expect("one that is cut short", after({0x18, 0x52}), "undelivered");
+  lamp.confirms = true, lamp.told = false;
+  give(sending({0x00, 0x54, 0, 0, 0}));
+  run(100);
+  heard_now();
+  run(8500);
+  expect("an answer, and the module never says", results(), "delivered");
+  lamp.told = true, lamp.hears = false;
   expect("nothing is tried again by itself", (before = lamp.commands, run(50000), std::to_string(lamp.commands - before)), "0");
   for (int i = 0; i < 5; i++) give(sending({0x11, 1, 1}));
   before = lamp.commands;
