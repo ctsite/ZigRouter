@@ -34,7 +34,7 @@ static EzspFrame *want = nullptr;         // where the awaited reply goes
 static uint8_t want_seq = 0;
 static bool want_legacy = false, got = false;
 
-static uint8_t cbq[2048];                 // callbacks: length, id (2), parameters
+static uint8_t cbq[2048];                 // callbacks: when it came (4), length, id (2), parameters
 static uint16_t cb_head = 0, cb_used = 0;
 static uint32_t cb_dropped = 0;
 
@@ -78,11 +78,12 @@ static void randomize(uint8_t *p, size_t n) {
 static void send_data(bool again) { send_frame(tx_num << 4 | (again ? 0x08 : 0) | rx_num, tx, tx_len); }
 
 static void queue_callback(uint16_t id, const uint8_t *p, uint8_t n) {
-  if (cb_used + n + 3u > sizeof(cbq)) {
+  if (cb_used + n + 7u > sizeof(cbq)) {
     cb_dropped++;
     return;
   }
   auto push = [](uint8_t b) { cbq[(cb_head + cb_used++) % sizeof(cbq)] = b; };
+  for (uint32_t i = 0, now = millis(); i < 4; i++, now >>= 8) push(now);
   push(n);
   push(id & 0xFF);
   push(id >> 8);
@@ -326,6 +327,8 @@ bool ezsp_next_callback(EzspFrame &cb) {
     cb_used--;
     return b;
   };
+  cb.at = 0;
+  for (uint8_t i = 0; i < 4; i++) cb.at |= (uint32_t)pop() << 8 * i;
   cb.len = pop();
   cb.id = pop();
   cb.id |= (uint16_t)pop() << 8;

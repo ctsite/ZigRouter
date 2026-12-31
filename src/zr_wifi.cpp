@@ -43,6 +43,8 @@ void wifi_hostname_changed() {
 
 String wifi_hotspot_ssid() { return ap_ssid; }
 bool wifi_connected() { return WiFi.status() == WL_CONNECTED; }
+int8_t wifi_signal() { return wifi_connected() ? WiFi.RSSI() : 0; }
+uint32_t wifi_address() { return wifi_connected() ? ntohl(WiFi.localIP().v4()) : 0; }
 bool wifi_hotspot_on() { return hotspot; }
 const char *wifi_last_error() { return last_error; }
 

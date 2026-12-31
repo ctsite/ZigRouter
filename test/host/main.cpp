@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Runs the router logic against a made-up NCP and prints every message it
 // sends as "TX <dest> <profile> <cluster> <hex>". check.mjs decodes those.
+#include <openssl/hmac.h>
+
 #include <cassert>
 #include <deque>
 #include <fstream>
@@ -19,6 +21,7 @@
 #include "zr_map.h"
 #include "zr_names.h"
 #include "zr_origin.h"
+#include "zr_relay.h"
 #include "zr_settings.h"
 #include "zr_tasmota.h"
 #include "zr_upload.h"
@@ -44,7 +47,22 @@ uint32_t settings_report_interval() { return 60; }
 static bool signed_only = false;
 bool settings_signed_only() { return signed_only; }
 String wifi_hostname() { return "ZigRouter-2nd-Floor-Hallway-0001"; }  // 32, the longest
-static std::string name_sent;
+static uint32_t address = 192u << 24 | 168 << 16 | 1 << 8 | 20;
+uint32_t wifi_address() { return address; }
+int8_t wifi_signal() { return -64; }
+bool wifi_connected() { return true; }
+static std::string name_sent, after_name;
+static int names_sent = 0;
+static RelayKey relay_stored;
+static bool relay_has = false, relay_wanted = true;
+static int relay_writes = 0;
+bool settings_relay_key(RelayKey &out) { return relay_has && (out = relay_stored, true); }
+bool settings_set_relay_key(const RelayKey *k) {
+  relay_writes++;
+  if ((relay_has = k)) relay_stored = *k;
+  return true;
+}
+bool settings_relay_on() { return relay_wanted; }
 
 static uint32_t resets = 0;
 static bool uart_free = true;
@@ -73,11 +91,32 @@ static bool delivered = true;      // whether the coordinator confirms messages
 static uint8_t node_type = 2;      // what the NCP is in its network: 1 a coordinator, 2 a router
 static bool leaves = true;         // whether it leaves when told to
 static int messages = 0;           // it was given to send
+static uint8_t network_id = 1;     // of its extended PAN ID
+static bool network_told = true;   // whether it says which network it is on
+static uint8_t child_type = 4;     // of its only child: 4 sleeps, 3 doesn't
+static bool lonely = false;        // nobody around
+static uint16_t asked = 0;         // the command it got last
+
+// The lamp the relay is for, node 0x2222 with 0x12 all over its address.
+static struct {
+  uint8_t age = 3, cost = 1;
+  bool near = true, hears = true, confirms = true, answers = true, obeys = true;
+  uint8_t on = 0, level = 100, mode = 2;
+  uint16_t mireds = 300;
+  int reads = 0, commands = 0;
+  int deaf_after = 0;      // that many reads; 0: never
+  uint32_t answer_ms = 0;  // it takes to answer
+  uint32_t confirm_ms = 0;  // and to confirm
+  bool told = true;         // whether the stack says what became of a message
+  std::string status;  // of the message sent last, as the unit put it
+} lamp;
+static std::deque<std::pair<uint32_t, EzspFrame>> later;
 
 static void callback(uint16_t id, const EzspArgs &a) {
   EzspFrame f;
   f.id = id;
   f.len = a.len;
+  f.at = now_ms;
   memcpy(f.d, a.d, a.len);
   callbacks.push_back(f);
 }
@@ -97,6 +136,11 @@ void ezsp_poll() {
   if (!ping_due.empty() && (int32_t)(now_ms - ping_due.front().first) >= 0) {
     incoming(0, 0x8002, 0x1111, {ping_due.front().second, 0, 0x11, 0x11, 0x01, 0x40, 0x8E});
     ping_due.pop_front();
+  }
+  if (!later.empty() && (int32_t)(now_ms - later.front().first) >= 0) {
+    callbacks.push_back(later.front().second);
+    callbacks.back().at = now_ms;
+    later.pop_front();
   }
   if (link_state != EzspLink::Resetting) return;
   heard = alive;
@@ -121,11 +165,46 @@ static void answer(EzspFrame &r, const EzspArgs &a) {
   memcpy(r.d, a.d, a.len);
 }
 
+// What the lamp does with a message, and what the stack says of it: undelivered
+// only after it has tried for some 5 s.
+static void to_lamp(uint16_t cluster, uint16_t options, uint8_t tag, const std::vector<uint8_t> &m) {
+  assert(options == 0x0040);  // never one that looks for a route
+  bool hears = lamp.hears && (!lamp.deaf_after || (lamp.reads < lamp.deaf_after && m[0] == 0x00));
+  if (m[0] == 0x00) {
+    assert(m[2] == 0x00);
+    lamp.reads++;
+  } else {
+    assert(m[0] == 0x11 || m[2] == 0x0B);
+    if (m[2] == 0x0B) return;  // the confirmation of a report
+    lamp.commands++;
+  }
+  if (hears && m[0] == 0x11 && lamp.obeys) {
+    if (cluster == 6) lamp.on = m[2] == 2 ? !lamp.on : m[2];
+    if (cluster == 8) lamp.level = m[3], lamp.on = m[2] == 4 ? m[3] > 0 : lamp.on;
+    if (cluster == 0x300) lamp.mireds = m[3] | m[4] << 8, lamp.mode = 2;
+  }
+  if (hears && lamp.answers && m[0] == 0x00) {
+    std::vector<uint8_t> a = {0x18, m[1], 0x01};
+    auto add = [&](std::vector<uint8_t> v) { a.insert(a.end(), v.begin(), v.end()); };
+    if (cluster == 6) add({0, 0, 0, 0x10, lamp.on});
+    if (cluster == 8) add({0, 0, 0, 0x20, lamp.level});
+    if (cluster == 0x300) add({7, 0, 0, 0x21, (uint8_t)lamp.mireds, (uint8_t)(lamp.mireds >> 8), 8, 0, 0, 0x30, lamp.mode});
+    incoming(0x0104, cluster, 0x2222, a);
+    if (lamp.answer_ms) later.push_back({now_ms + lamp.answer_ms, callbacks.back()}), callbacks.pop_back();
+  }
+  bool ok = hears && lamp.confirms;
+  callback(0x3F, EzspArgs().u32(ok ? 0 : 0xC26).u8(0).u16(0x2222).u16(0x0104).u16(cluster).u8(1).u8(1).u16(0).u16(0).u8(0).u16(tag).u8(0));
+  if (!lamp.told) return callbacks.pop_back();
+  if (!ok || lamp.confirm_ms) later.push_back({now_ms + (ok ? lamp.confirm_ms : 4800), callbacks.back()}), callbacks.pop_back();
+}
+
 static void sent(EzspFrame &q) {
   messages++;
   q.u8();
   uint16_t dest = q.u16(), profile = q.u16(), cluster = q.u16();
-  q.u8(), q.u8(), q.u16(), q.u16(), q.u8();
+  q.u8(), q.u8();
+  uint16_t options = q.u16();
+  q.u16(), q.u8();
   uint16_t tag = q.u16();
   uint8_t n = q.u8();
   assert(n == q.left());
@@ -133,10 +212,17 @@ static void sent(EzspFrame &q) {
   for (int i = 0; i < n; i++) printf("%02x", q.d[q.pos + i]);
   // A report of attribute 0x0008 alone: a string with its length in front.
   const uint8_t *p = q.d + q.pos;
-  if (cluster == 0xFCA0 && n > 7 && p[2] == 0x0A && p[3] == 0x08 && p[4] == 0 && p[5] == 0x42 && p[6] == n - 7)
-    name_sent.assign((const char *)p + 7, n - 7);
+  if (cluster == 0xFCA0 && n > 7 && p[2] == 0x0A && p[3] == 0x08 && p[4] == 0 && p[5] == 0x42 && p[6] <= n - 7) {
+    name_sent.assign((const char *)p + 7, p[6]);
+    after_name.clear();
+    names_sent++;
+    for (int i = 7 + p[6]; i < n; i++) after_name += "0123456789abcdef"[p[i] >> 4], after_name += "0123456789abcdef"[p[i] & 15];
+  }
+  if (cluster == 0xFCA0 && n == 5 && p[2] == 0x0B) lamp.status = std::to_string(p[4]);
   printf("\n");
+  if (dest == 0x2222 && profile == 0x0104) return to_lamp(cluster, options, tag & 0xFF, std::vector<uint8_t>(p, p + n));
   callback(0x3F, EzspArgs().u32(delivered ? 0 : 0xC26).u8(0).u16(dest).u16(profile).u16(cluster).u8(1).u8(1).u16(0).u16(0).u8(0).u16(tag & 0xFF).u8(0));
+  if (dest == 0x2222 && (cluster == 0x21 || cluster == 0x22)) assert(options == 0x0040), incoming(0, 0x8000 | cluster, dest, {p[0], 0});
   if (cluster == 0x0002 && dest == 0x1111 && ++pings_seen && ping_every && pings_seen % ping_every == 0)
     ping_due.push_back({now_ms + ping_delay, q.d[q.pos]});
   if (cluster != 0x0031 || dest == 0x2222) return;  // 0x2222 never answers
@@ -156,6 +242,7 @@ static void sent(EzspFrame &q) {
 bool ezsp_cmd(uint16_t id, const EzspArgs &args, EzspFrame &r) {
   if (link_state != EzspLink::Up) return false;
   now_ms += 3;  // commands take time
+  asked = id;
   EzspFrame q;
   q.len = args.len;
   memcpy(q.d, args.d, args.len);
@@ -183,22 +270,25 @@ bool ezsp_cmd(uint16_t id, const EzspArgs &args, EzspFrame &r) {
       break;
     case 0x26: answer(r, EzspArgs().fill(0x5A, 8)); return true;
     case 0x27: answer(r, EzspArgs().u16(node_type == 1 ? 0 : 0x3A7C)); return true;
-    case 0x28: answer(r, EzspArgs().u32(0).u8(node_type).fill(1, 8).u16(0x1A62).u8(20).u8(15).u8(0).u16(0).u8(0).u32(0)); return true;
-    case 0x29: answer(r, EzspArgs().u8(1).fill(0, 8).u16(0xFFFF)); return true;
+    case 0x28:
+      if (!network_told) return answer(r, EzspArgs().u32(1)), true;
+      answer(r, EzspArgs().u32(0).u8(node_type).fill(network_id, 8).u16(0x1A62).u8(20).u8(15).u8(0).u16(0).u8(0).u32(0)); return true;
+    case 0x29: answer(r, EzspArgs().u8(!lonely).fill(0, 8).u16(0xFFFF)); return true;
     case 0x34: sent(q); break;
     case 0x4A: {
       uint8_t i = q.u8();  // the only child sits in slot 3
-      answer(r, EzspArgs().u32(i == 3 ? 0 : 0x17).fill(0xCC, 8).u8(4).u16(0x5555).u8(0).u8(0).u8(0).u32(0));
+      answer(r, EzspArgs().u32(i == 3 ? 0 : 0x17).fill(0xCC, 8).u8(child_type).u16(0x5555).u8(0).u8(0).u8(0).u32(0));
       return true;
     }
     case 0x68: assert(args.len == 2 + 16 + 16 + 1 + 8); break;
     case 0x79: {
       static const uint16_t ids[] = {0x1111, 0x0000, 0x2222};
       uint8_t i = q.u8();
-      answer(r, EzspArgs().u32(0).u16(ids[i]).u8(180 + i).u8(1).u8(1).u8(3).fill(0x10 + i, 8));
+      if (i == 2 && !lamp.near) break;
+      answer(r, EzspArgs().u32(i == 2 && !lamp.near ? 1 : 0).u16(ids[i]).u8(180 + i).u8(1).u8(i == 2 ? lamp.cost : 1).u8(i == 2 ? lamp.age : 3).fill(0x10 + i, 8));
       return true;
     }
-    case 0x7A: answer(r, EzspArgs().u8(3)); return true;
+    case 0x7A: answer(r, EzspArgs().u8(lonely ? 0 : lamp.near ? 3 : 2)); return true;
     case 0x7B: {
       uint8_t i = q.u8();
       answer(r, EzspArgs().u32(i < 4 ? 0 : 0x27).u16(i == 2 ? 0 : 0x9999).u16(0x1111).u8(i == 2 ? 0 : 3).u8(0).u8(0).u8(0));
@@ -241,8 +331,16 @@ static std::string pinged() {
   return s;
 }
 static void run(uint32_t ms) {
-  for (uint32_t end = now_ms + ms; (int32_t)(end - now_ms) > 0; now_ms += 5) zigbee_loop(), map_loop();
+  for (uint32_t end = now_ms + ms; (int32_t)(end - now_ms) > 0; now_ms += 5) zigbee_loop(), relay_loop(), map_loop();
 }
+// Up to the moment the NCP is asked for something: 0x79 a neighbor, 0x4A a child.
+static void until(uint16_t id) {
+  asked = 0;
+  for (int i = 0; i < 9000 && asked != id; i++) run(5);
+  assert(asked == id);
+}
+// The unit is busy with something else and looks at nothing.
+static void stall(uint32_t ms) { now_ms += ms; }
 static void expect(const char *what, const std::string &got, const std::string &want) {
   printf("%s %s: %s\n", got == want ? "ok  " : "FAIL", what, got.c_str());
   if (got != want) exit(1);
@@ -579,6 +677,557 @@ static void test_clear() {
   expect("a file that doesn't go", cleared({{"/a/b", "/settings.json"}, {"/a"}, "/a/b"}), "0 gone, left: /a/b /settings.json /a");
 }
 
+// ---------- the Wi-Fi link ----------
+// The bridge: signed by OpenSSL, for a second opinion on the unit's own.
+using Bytes = std::vector<uint8_t>;
+static struct { Bytes d; uint32_t ip; uint16_t port; } from_unit;
+static std::deque<decltype(from_unit)> to_bridge, to_unit;
+static bool listens = false;
+static uint8_t bridge_key[16];
+static Bytes mine(8), units(8);  // the nonces
+static uint32_t count = 0;
+static const uint32_t HOME = 0x0A0200C0;  // 192.0.2.10, the first number in the lowest byte
+void udp_listen(bool on) { listens = on; }
+uint16_t udp_read(uint8_t *d, uint16_t size, uint32_t &ip, uint16_t &port) {
+  if (!listens || to_unit.empty()) return 0;
+  auto p = to_unit.front();
+  to_unit.pop_front();
+  ip = p.ip, port = p.port;
+  uint16_t n = std::min<size_t>(size, p.d.size());
+  memcpy(d, p.d.data(), n);
+  return n;
+}
+void udp_write(uint32_t ip, uint16_t port, const uint8_t *d, uint16_t n) { to_bridge.push_back({Bytes(d, d + n), ip, port}); }
+
+static void add(Bytes &b, uint64_t v, int n) { while (n--) b.push_back(v & 0xFF), v >>= 8; }
+static void add(Bytes &b, const Bytes &v) { b.insert(b.end(), v.begin(), v.end()); }
+static uint64_t at(const Bytes &b, size_t i, int n) { uint64_t v = 0; while (n--) v = v << 8 | b.at(i + n); return v; }
+static Bytes seal(Bytes b) {
+  uint8_t mac[32];
+  HMAC(EVP_sha256(), bridge_key, 16, b.data(), b.size(), mac, nullptr);
+  b.insert(b.end(), mac, mac + 16);
+  return b;
+}
+static Bytes packet(uint8_t type, const Bytes &to, uint32_t counter, const Bytes &body) {
+  Bytes b = {'Z', 'R', 1, type};
+  add(b, to), add(b, counter, 4), add(b, body);
+  return seal(b);
+}
+static std::string hexed(const Bytes &b) {
+  std::string s;
+  char c[3];
+  for (uint8_t v : b) snprintf(c, 3, "%02x", v), s += c;
+  return s;
+}
+static void give(const Bytes &d, uint32_t ip = HOME, uint16_t port = 5000) { to_unit.push_back({d, ip, port}); }
+// The bodies of what came, by type, once each is found well signed and for this session.
+static std::vector<Bytes> came(uint8_t type, const Bytes *to = nullptr) {
+  std::vector<Bytes> out;
+  std::deque<decltype(from_unit)> rest;
+  for (auto &p : to_bridge) {
+    if (p.d[3] != type) { rest.push_back(p); continue; }
+    assert(p.d.size() <= 256 && seal(Bytes(p.d.begin(), p.d.end() - 16)) == p.d);
+    assert(Bytes(p.d.begin() + 4, p.d.begin() + 12) == (to ? *to : mine));
+    from_unit = p;
+    out.push_back(Bytes(p.d.begin() + 16, p.d.end() - 16));
+  }
+  to_bridge = rest;
+  return out;
+}
+static std::string hello(uint8_t with = 0xB1) {
+  for (int i = 0; i < 8; i++) mine[i] = with + i;
+  to_bridge.clear();
+  give(packet(0x01, Bytes(8), 0, mine));
+  run(50);
+  auto w = came(0x81);
+  if (w.size() != 1) return "no answer";
+  units.assign(w[0].begin(), w[0].begin() + 8);
+  count = 0;
+  return hexed(Bytes(w[0].begin() + 8, w[0].end()));
+}
+static std::string about() {
+  JsonDocument d;
+  relay_status(d.to<JsonObject>());
+  return !d["on"] ? "off" : !d["key"] ? "no_key" : d["linked"] ? "linked" : "idle";
+}
+static std::string ping() {
+  give(packet(0x02, units, ++count, {}));
+  run(50);
+  auto p = came(0x82);
+  return p.size() == 1 && at(p[0], 0, 4) == count ? "pong, " + about() : "no answer, " + about();
+}
+static const uint64_t LAMP = 0x1212121212121212;
+static Bytes sending(const Bytes &m, uint64_t dev = LAMP, uint16_t cluster = 6, uint16_t ttl = 3000, uint16_t profile = 0x0104, uint8_t ep = 1) {
+  Bytes b;
+  add(b, ttl, 2), add(b, dev, 8), add(b, profile, 2), add(b, cluster, 2), add(b, ep, 1), add(b, m);
+  return packet(0x03, units, ++count, b);
+}
+static std::string results() {
+  static const char *names[] = {"working", "delivered", "undelivered", "not near", "offline", "expired", "not allowed", "busy", "old"};
+  std::string s;
+  for (auto &r : came(0x83)) s += (s.empty() ? "" : ", ") + std::string(names[r.at(4)]);
+  return s.empty() ? "nothing" : s;
+}
+// What became of one message, and how many the lamp got.
+static std::string sent_on(const Bytes &p, uint32_t ms = 100) {
+  int before = lamp.commands + lamp.reads;
+  give(p);
+  run(ms);
+  return results() + ", " + std::to_string(lamp.commands + lamp.reads - before) + "x";
+}
+// "<cluster>:<message>" of everything heard; confirms it unless told not to.
+static std::string heard_now(bool confirm = true) {
+  std::string s;
+  std::vector<uint32_t> counters;
+  for (auto &p : to_bridge)
+    if (p.d[3] == 0x84) counters.push_back(at(p.d, 12, 4));
+  auto all = came(0x84);
+  for (size_t i = 0; i < all.size(); i++) {
+    char head[24];
+    snprintf(head, sizeof(head), "%04x:", (unsigned)at(all[i], 16, 2));
+    s += (i ? " " : "") + std::string(head) + hexed(Bytes(all[i].begin() + 20, all[i].end()));
+    if (!confirm) continue;
+    Bytes c;
+    add(c, counters[i], 4);
+    give(packet(0x04, units, ++count, c));
+  }
+  if (confirm) run(50);
+  return s.empty() ? "nothing" : s;
+}
+static std::string key_from(uint16_t node, const Bytes &k) {
+  Bytes m = {0x01, 0x51, 0x00};
+  add(m, k);
+  lamp.status = "nothing";
+  incoming(0x0104, 0xFCA0, node, m);
+  run(100);
+  return lamp.status;
+}
+
+// The packets shown in docs/wifi-link.md.
+static void test_examples() {
+  std::ifstream f("docs/wifi-link.md");
+  std::string line, doc((std::istreambuf_iterator<char>(f)), {});
+  auto shown = [&](const char *what, const Bytes &p) { expect((std::string("example: ") + what).c_str(), doc.find("| `" + hexed(p) + "` |") == std::string::npos ? "differs" : "as shown", "as shown"); };
+  Bytes b = {0xB1, 0xB2, 0xB3, 0xB4, 0xB5, 0xB6, 0xB7, 0xB8}, r = {0xA1, 0xA2, 0xA3, 0xA4, 0xA5, 0xA6, 0xA7, 0xA8}, state, body;
+  add(state, 0x00124B00CAFEF00D, 8), add(state, 0x3A7C, 2), add(state, 1, 1), add(state, 0xC0, 1), add(state, 12, 2);
+  shown("hello", packet(1, Bytes(8), 0, b));
+  body = r, add(body, state);
+  shown("welcome", packet(0x81, b, 0, body));
+  shown("ping", packet(2, r, 1, {}));
+  units = r, count = 1;
+  shown("send", sending({0x01, 0x42, 0x02}, 0x00124B00DEADBEEF));
+  body = {}, add(body, 2, 4), add(body, 1, 1), add(body, 165, 1);
+  shown("result", packet(0x83, b, 2, body));
+  body = {}, add(body, 40, 4), add(body, 0x5D6E, 2), add(body, 0x00124B00DEADBEEF, 8), add(body, 0x0104, 2), add(body, 6, 2), add(body, 1, 1), add(body, 165, 1), add(body, {0x18, 7, 0x0A, 0, 0, 0x10, 1});
+  shown("heard", packet(0x84, b, 3, body));
+  body = {}, add(body, 3, 4);
+  shown("got it", packet(4, r, 3, body));
+}
+
+static void test_relay() {
+  for (int i = 0; i < 16; i++) bridge_key[i] = 0x10 + i;
+  const Bytes k(bridge_key, bridge_key + 16);
+  test_examples();
+  relay_begin();
+  run(25000);
+  expect("link: without a key", about() + (listens ? ", listens" : ", closed"), "no_key, listens");
+  int before = messages;
+  incoming(0x0104, 6, 0x2222, {0x08, 0x33, 0x0A, 0, 0, 0x10, 1});
+  run(50);
+  expect("a report nobody gets isn't confirmed", std::to_string(messages - before), "0");
+  auto why = [] {  // unsigned, so shorter than what was asked
+    for (int i = 0; i < 8; i++) mine[i] = 0xE1 + i;
+    to_bridge.clear();
+    give(packet(0x01, Bytes(8), 0, mine));
+    run(50);
+    std::string all;
+    for (auto &p : to_bridge) all += hexed(p.d) + " ";
+    return all;
+  };
+  const std::string no = "5a52018ee1e2e3e4e5e6e7e800000000";
+  expect("a hello then", why(), no + "025a5a5a5a5a5a5a5a ");
+  expect("a key from another device", key_from(0x4711, k) + (relay_has ? ", kept" : ", ignored"), "126, ignored");
+  expect("a key of another length", key_from(0, {1, 2, 3}), "133");
+  expect("no address in the report before", after_name, "");
+  expect("the bridge's key", key_from(0, k) + ", " + std::to_string(relay_writes), "0, 1");
+  expect("which hears the address at once", after_name, "0900231401a8c0");
+  int told = names_sent;
+  address++;
+  run(5000);
+  expect("and of another one, once", after_name + " " + std::to_string(names_sent - told), "0900231501a8c0 1");
+  address--;
+  expect("the same again isn't written", key_from(0, k) + ", " + std::to_string(relay_writes), "0, 1");
+  zigbee_report_soon();
+  run(3000);
+  expect("the address follows the hostname", after_name, "0900231401a8c0");
+  expect("and the hostname is whole", name_sent, wifi_hostname());
+
+  // The session.
+  expect("idle before the bridge calls", about(), "idle");
+  expect("the welcome has the state", hello().substr(0, 24), "5a5a5a5a5a5a5a5a7c3a01c0");
+  expect("not linked by a hello alone", about(), "idle");
+  Bytes first = units;
+  bridge_key[0]++;
+  expect("a hello with another key", why(), no + "035a5a5a5a5a5a5a5a ");
+  bridge_key[0]--;
+  hello();
+  give(packet(0x01, Bytes(8), 0, mine));
+  run(50);
+  auto w = came(0x81);
+  expect("the same hello, the same nonce", w.size() == 1 && Bytes(w[0].begin(), w[0].begin() + 8) == units ? "same" : "another", "same");
+  expect("the first packet links", ping(), "pong, linked");
+  Bytes bad = packet(0x02, units, ++count, {});
+  bad.back() ^= 1;
+  give(bad);
+  bad = packet(0x02, units, ++count, {});
+  bad.resize(20);
+  give(bad), give(Bytes(300, 'Z')), give({}), give(packet(0x02, units, ++count, {1})), give(packet(0x07, units, ++count, {})), give(packet(0x01, Bytes(8), 0, Bytes(8)));
+  run(100);
+  expect("damaged and foreign packets", std::to_string(to_bridge.size()) + " answers", "0 answers");
+  give(packet(0x01, Bytes(8), 0, mine));
+  run(100);
+  expect("its hello once more, late", std::to_string(to_bridge.size()) + " answers, " + ping(), "0 answers, pong, linked");
+  give(packet(0x02, first == units ? Bytes(8, 7) : first, 9, {}));
+  run(50);
+  Bytes other(8, 7);
+  w = came(0x8F, &other);
+  expect("another session is unknown", w.size() == 1 ? hexed(w[0]) : "no answer", "09000000");
+  Bytes held = units;
+  uint32_t held_count = count;
+  hello(0xC1);
+  Bytes fresh = units, new_mine = mine;
+  for (int i = 0; i < 8; i++) mine[i] = 0xB1 + i;
+  units = held, count = held_count;
+  expect("a recorded hello changes nothing", ping(), "pong, linked");
+  give(packet(0x02, units, ++count, {}), HOME + 1, 6000);
+  run(50);
+  came(0x82);
+  expect("the bridge has another address", std::to_string(from_unit.ip - HOME) + ":" + std::to_string(from_unit.port), "1:6000");
+  give(packet(0x02, units, 1, {}), HOME + 9, 1);
+  run(50);
+  came(0x82);
+  incoming(0x0104, 6, 0x2222, {0x18, 1, 0x0A, 0, 0, 0x10, 1});
+  run(50);
+  heard_now();
+  expect("an old packet doesn't change it", std::to_string(from_unit.ip - HOME) + ":" + std::to_string(from_unit.port), "1:6000");
+  run(181000);
+  expect("lost when nothing comes", about(), "idle");
+  expect("and there again", ping(), "pong, linked");
+
+  // To the devices.
+  lamp.on = 0;
+  expect("on", sent_on(sending({0x11, 7, 1})) + (lamp.on ? ", on" : ", off"), "delivered, 1x, on");
+  heard_now();
+  expect("a toggle", sent_on(sending({0x11, 8, 2})), "delivered, 1x");
+  Bytes same = sending({0x11, 9, 0});
+  give(same);
+  expect("the same packet twice at once", sent_on(same), "working, delivered, 1x");
+  expect("and later", sent_on(same), "delivered, 0x");
+  heard_now();
+  expect("a read", sent_on(sending({0x00, 10, 0, 0, 0})) + ", " + heard_now(), "delivered, 1x, 0006:180a010000001000");
+  expect("confirmed, it isn't told again", (run(9000), heard_now()), "nothing");
+  give(sending({0x00, 11, 0, 0, 0}));
+  give(sending({0x00, 12, 0, 0, 0}, LAMP, 8));
+  give(sending({0x00, 13, 0, 7, 0}, LAMP, 0x300));
+  run(100);
+  expect("three at once", results() + "; " + heard_now(), "delivered, delivered, delivered; 0006:180b010000001000 0008:180c0100000020" + hexed({lamp.level}) + " 0300:180d010700002" + "1" + hexed({(uint8_t)lamp.mireds, (uint8_t)(lamp.mireds >> 8)}) + "08000030" + hexed({lamp.mode}));
+
+  // What isn't carried.
+  Bytes longest(82, 0), longer(83, 0);
+  longest[0] = longer[0] = 0x00;
+  expect("the longest", sent_on(sending(longest)), "delivered, 1x");
+  heard_now();
+  expect("one byte more", sent_on(sending(longer), 100), "not allowed, 0x");
+  expect("far more", sent_on(sending(Bytes(101, 0)), 100) + "; " + sent_on(sending(Bytes(209, 0)), 100), "not allowed, 0x; not allowed, 0x");
+  for (int c : {0x0019, 0x0015, 0x0021, 0x0800, 0x1000, 0x0101, 0x0501}) {
+    char what[32];
+    snprintf(what, sizeof(what), "cluster 0x%04X", c);
+    expect(what, sent_on(sending({0x01, 1, 0}, LAMP, c), 100), "not allowed, 0x");
+  }
+  expect("without any time left", sent_on(sending({0x11, 1, 1}, LAMP, 6, 0), 100), "expired, 0x");
+  expect("another profile", sent_on(sending({0x01, 1, 0}, LAMP, 6, 3000, 0xC05E), 100), "not allowed, 0x");
+  expect("nothing to send", sent_on(sending({}), 100), "nothing, 0x");
+  auto bind = [](uint64_t from, uint64_t to, uint16_t request = 0x21) {
+    Bytes b = {0x31};
+    add(b, from, 8), add(b, 1, 1), add(b, 6, 2), add(b, 3, 1), add(b, to, 8), add(b, 1, 1);
+    return sending(b, LAMP, request, 3000, 0, 0);
+  };
+  before = messages;
+  expect("a binding to this unit", sent_on(bind(LAMP, 0x5A5A5A5A5A5A5A5A), 100) + ", " + heard_now(), "delivered, 0x, 8021:3100");
+  expect("undone", sent_on(bind(LAMP, 0x5A5A5A5A5A5A5A5A, 0x22), 100) + ", " + heard_now(), "delivered, 0x, 8022:3100");
+  expect("which go out once", std::to_string(messages - before), "2");
+  expect("a binding to another", sent_on(bind(LAMP, 0x5B5A5A5A5A5A5A5A), 100), "not allowed, 0x");
+  expect("a binding of another", sent_on(bind(LAMP + 1, 0x5A5A5A5A5A5A5A5A), 100), "not allowed, 0x");
+  expect("leave the network", sent_on(sending({1, 0, 0, 0, 0, 0, 0, 0, 0, 0}, LAMP, 0x34, 3000, 0, 0), 100), "not allowed, 0x");
+
+  // A device that isn't there.
+  expect("one nobody has heard of", sent_on(sending({0x11, 1, 1}, 0x00124B00DEADBEEF), 100), "not near, 0x");
+  expect("a child that sleeps", sent_on(sending({0x11, 1, 1}, 0xCCCCCCCCCCCCCCCC), 100), "not near, 0x");
+  lamp.age = 12;
+  run(21000);
+  expect("silent for a while", sent_on(sending({0x11, 1, 1}), 300), "not near, 0x");
+  lamp.age = 7, lamp.cost = 0;
+  run(21000);
+  expect("silent for less, and without a way there", sent_on(sending({0x11, 1, 1}), 300), "not near, 0x");
+  lamp.age = 4;
+  run(21000);
+  expect("heard just now, but it doesn't tell the cost", sent_on(sending({0x11, 1, 1}), 300), "delivered, 1x");
+  heard_now();
+  lamp.cost = 1, lamp.near = false;
+  run(21000);
+  expect("gone from the table", sent_on(sending({0x11, 1, 1}), 300), "not near, 0x");
+  lamp.near = true, lamp.age = 3, lamp.hears = false;
+  run(21000);
+  expect("near but deaf", sent_on(sending({0x11, 1, 1}), 6000), "undelivered, 1x");
+  expect("nothing is tried again by itself", (before = lamp.commands, run(50000), std::to_string(lamp.commands - before)), "0");
+  for (int i = 0; i < 5; i++) give(sending({0x11, 1, 1}));
+  before = lamp.commands;
+  run(7000);
+  expect("five at once", results() + ", " + std::to_string(lamp.commands - before) + "x", "busy, undelivered, undelivered, undelivered, undelivered, 4x");
+  lamp.hears = true;
+  Bytes early = sending({0x11, 1, 1});
+  for (int i = 0; i < 9; i++) give(sending({0x11, 2, 1})), run(50);
+  results();
+  expect("one that was lost and comes late", sent_on(early, 100), "delivered, 1x");
+  expect("and once more", sent_on(early, 100), "delivered, 0x");
+  for (int i = 0; i < 9; i++) give(sending({0x11, 2, 1})), run(50);
+  results();
+  expect("when its result is forgotten", sent_on(early, 100), "old, 0x");
+  early = sending({0x11, 1, 1});
+  Bytes later = sending({0x11, 1, 1});
+  for (int i = 0; i < 30; i++) ping();
+  expect("31 behind the newest", sent_on(later, 100) + " " + sent_on(early, 100), "delivered, 1x delivered, 1x");
+  early = sending({0x11, 1, 1});
+  for (int i = 0; i < 32; i++) ping();
+  expect("32 behind", sent_on(early, 100), "old, 0x");
+  heard_now();
+  // While the list of neighbors is read, the message waits.
+  std::string all;
+  before = lamp.commands;
+  for (int i = 0; i < 50; i++) give(sending({0x11, 1, 1})), run(431);
+  expect("fifty over a while", results().find("not") == std::string::npos && lamp.commands - before == 50 ? "all delivered" : "some lost", "all delivered");
+  heard_now();
+
+  // The unit was busy: a message may have waited since it last looked.
+  for (int i = 0; i < 4; i++) give(packet(0x02, units, ++count, {}));
+  Bytes toggle = sending({0x11, 1, 2});
+  give(toggle);
+  before = lamp.commands;
+  stall(6000);
+  run(100);
+  expect("a toggle that waited too long", results() + ", " + std::to_string(lamp.commands - before) + "x", "expired, 0x");
+  expect("and once more", sent_on(toggle), "expired, 0x");
+  give(sending({0x11, 1, 1}));
+  stall(1500);
+  expect("one that has some time left", (run(100), results()), "delivered");
+  lamp.confirm_ms = 60;
+  give(sending({0x11, 1, 1}, LAMP, 6, 60000));
+  stall(9000);
+  expect("the device has its time to confirm", (run(200), results()), "delivered");
+  lamp.confirm_ms = 0;
+  early = sending({0x11, 1, 2});
+  Bytes ask(early.begin(), early.end() - 16);
+  ask[16] = ask[17] = 0;
+  expect("asked for one that never came", sent_on(seal(ask)) + "; " + sent_on(early), "expired, 0x; expired, 0x");
+  early = sending({0x11, 1, 1});
+  ask = Bytes(early.begin(), early.end() - 16), ask[16] = ask[17] = 0;
+  expect("asked for one that did", sent_on(early) + "; " + sent_on(seal(ask)), "delivered, 1x; delivered, 0x");
+  came(0x82), heard_now();
+
+  // The lists are read anew every 20 s.
+  child_type = 3;
+  run(21000);
+  before = messages;
+  until(0x4A);
+  give(sending({0x11, 1, 1}, 0xCCCCCCCCCCCCCCCC));
+  expect("to a child, while the children are read", (run(300), results()), "delivered");
+  until(0x79);
+  give(sending({0x11, 1, 1}, 0xCCCCCCCCCCCCCCCC)), give(sending({0x11, 1, 1}));
+  expect("to both, while the neighbors are", (run(300), results()), "delivered, delivered");
+  child_type = 4;
+  for (uint16_t part : {0x79, 0x4A}) {
+    until(part);
+    give(packet(0x05, units, ++count, {0}));
+    run(300);
+    auto all = came(0x85);
+    expect("how many there are meanwhile", all.size() == 1 ? std::to_string(all[0].at(4)) : "no answer", "4");
+    until(part);
+    incoming(0x0104, 6, 0x2222, {0x18, 0x50, 0x0A, 0, 0, 0x10, 1});
+    run(300);
+    all = came(0x84);
+    expect("whose a report is meanwhile", all.empty() ? "nothing" : hexed(Bytes(all[0].begin() + 4, all[0].begin() + 14)), "22221212121212121212");
+    run(61000);
+    came(0x84), ping();
+  }
+  lonely = true;
+  run(21000);
+  expect("with nobody around", sent_on(sending({0x11, 1, 1})), "not near, 0x");
+  lonely = false;
+  run(21000);
+
+  // What never comes back.
+  lamp.told = false;
+  give(sending({0x11, 1, 1}));
+  run(7000);
+  expect("the module doesn't say what became of it", results() + (relay_in_use() ? ", in use" : ""), "nothing, in use");
+  run(1500);
+  expect("which ends after a while", results() + (relay_in_use() ? ", in use" : ""), "undelivered");
+  give(sending({0x11, 1, 1}));
+  run(20);
+  link_state = EzspLink::Failed;
+  run(20000);
+  expect("the module restarts meanwhile", results() + ", " + state(), "undelivered, online");
+  lamp.told = true;
+  expect("and works again", sent_on(sending({0x11, 1, 1}), 2000), "delivered, 1x");
+  until(0x79);
+  early = sending({0x11, 1, 1});
+  give(early);
+  run(5);
+  updating = true;
+  relay_let_go();
+  run(1000);
+  updating = false;
+  run(50);
+  expect("one that waited when an update began", results() + "; " + sent_on(early), "nothing; expired, 0x");
+  ping(), heard_now();
+
+  // From the devices.
+  incoming(0x0104, 6, 0x2222, {0x08, 0x33, 0x0A, 0, 0, 0x10, 1});
+  before = messages;
+  run(50);
+  expect("a report", heard_now(false) + (relay_in_use() ? ", in use" : ""), "0006:08330a00001001");
+  expect("the device gets its confirmation", std::to_string(messages - before), "1");
+  run(5000);
+  std::string again = heard_now(false);
+  expect("told again until it is confirmed", std::to_string(std::count(again.begin(), again.end(), ':')), "4");
+  run(3500);
+  auto one = came(0x84);
+  expect("it says how old it is", one.size() == 1 && at(one[0], 0, 4) > 7000 && at(one[0], 0, 4) < 9000 ? "some 8 s" : "wrong", "some 8 s");
+  expect("and whose it is", hexed(Bytes(one[0].begin() + 4, one[0].begin() + 14)), "22221212121212121212");
+  run(60000);
+  came(0x84);
+  run(10000);
+  expect("for a minute", heard_now(), "nothing");
+  incoming(0x0104, 6, 0x2222, {0x18, 0x33, 0x0A, 0, 0, 0x10, 1});
+  stall(5000);
+  run(50);
+  one = came(0x84);
+  expect("how old, when it had to wait", one.size() == 1 && at(one[0], 0, 4) >= 5000 && at(one[0], 0, 4) < 5100 ? "5 s" : "wrong", "5 s");
+  run(61000);
+  came(0x84), ping();
+  before = messages;
+  incoming(0x0104, 6, 0x2222, {0x18, 0x34, 0x0A, 0, 0, 0x10, 0});
+  run(50);
+  expect("one that wants no confirmation", heard_now() + ", " + std::to_string(messages - before), "0006:18340a00001000, 0");
+  incoming(0x0104, 6, 0x2222, {0x11, 0x35, 0x02});
+  run(50);
+  expect("a switch's command", heard_now(), "0006:113502");
+  before = messages;
+  incoming(0x0104, 0x0101, 0x2222, {0x08, 0x36, 0x0A, 0, 0, 0x30, 1});
+  incoming(0x0104, 0x0501, 0x2222, {0x11, 0x38, 0x00, 0x03, 0x04, '1', '2', '3', '4', 0x00});
+  incoming(0x0104, 6, 0x0000, {0x18, 0x37, 0x0A, 0, 0, 0x10, 1});
+  run(50);
+  expect("neither a door lock, an alarm's keypad nor the coordinator", heard_now() + ", " + std::to_string(messages - before) + " confirmed", "nothing, 0 confirmed");
+  run(181000);
+  for (int i = 0; i < 9; i++) incoming(0x0104, 6, 0x2222, {0x18, (uint8_t)i, 0x0A, 0, 0, 0x10, 1});
+  run(50);
+  expect("without a link they are kept", std::to_string(to_bridge.size()), "0");
+  ping();
+  expect("the last six", heard_now(), "0006:18030a00001001 0006:18040a00001001 0006:18050a00001001 0006:18060a00001001 0006:18070a00001001 0006:18080a00001001");
+  delivered = false;
+  zigbee_report_soon();
+  run(4000);
+  again = heard_now();
+  expect("its own report, when Zigbee is closed", again.substr(0, 11), "fca0:18" + again.substr(7, 2) + "0a");
+  delivered = true;
+
+  // "Heard" is counted apart: other packets don't make a waiting one look old.
+  auto numbers = [] {
+    std::string s;
+    for (auto &p : to_bridge)
+      if (p.d[3] == 0x84) s += std::to_string(at(p.d, 12, 4)) + " ";
+    return s;
+  };
+  heard_now();
+  incoming(0x0104, 6, 0x2222, {0x18, 0x60, 0x0A, 0, 0, 0x10, 1});
+  run(50);
+  uint32_t number = atoi(numbers().c_str());
+  heard_now();
+  for (int i = 0; i < 40; i++) ping();
+  incoming(0x0104, 6, 0x2222, {0x18, 0x61, 0x0A, 0, 0, 0x10, 0});
+  run(50);
+  expect("the next report has the next number", numbers() == std::to_string(number + 1) + " " ? "yes" : numbers(), "yes");
+  heard_now();
+  while (micros64() / 1000 % 1000 != 900) now_ms++;
+  ping();
+  run(179500);
+  expect("linked for all of the 180 s", about(), "linked");
+  run(1000);
+  expect("and no longer", about(), "idle");
+  ping();
+
+  // The neighbors.
+  give(packet(0x05, units, ++count, {0}));
+  run(50);
+  auto list = came(0x85);
+  expect("the neighbors", list.size() == 1 ? hexed(Bytes(list[0].begin() + 4, list[0].end())) : "no answer",
+         "0400" "11111010101010101010b402" "00001111111111111111b502" "22221212121212121212b602" "5555cccccccccccccccc0001");
+  give(packet(0x05, units, ++count, {3}));
+  run(50);
+  list = came(0x85);
+  expect("from the fourth on", list.size() == 1 ? hexed(Bytes(list[0].begin() + 4, list[0].end())) : "no answer", "0403" "5555cccccccccccccccc0001");
+
+  // A new session, and the end.
+  incoming(0x0104, 6, 0x2222, {0x18, 0x40, 0x0A, 0, 0, 0x10, 1});
+  run(50);
+  came(0x84);
+  hello(0xD1);
+  give(packet(0x02, units, ++count, {}));
+  run(50);
+  expect("what wasn't confirmed follows into a new session", heard_now(), "0006:18400a00001001");
+  JsonDocument d;
+  relay_status(d.to<JsonObject>());
+  expect("the page knows", std::string(d["linked"] ? "linked" : "idle") + (d["sent"].as<int>() > 50 && d["failed"].as<int>() > 5 && d["heard"].as<int>() > 10 ? ", used" : ", unused"), "linked, used");
+  expect("and where the bridge is", d["bridge"].as<std::string>(), "192.0.2.10");
+  came(0x82);
+  updating = true;
+  run(50);
+  before = messages;
+  incoming(0x0104, 6, 0x2222, {0x08, 0x41, 0x0A, 0, 0, 0x10, 1});
+  run(1000);
+  expect("quiet while it updates", std::string(listens ? "listens, " : "closed, ") + heard_now() + ", " + std::to_string(messages - before) + " confirmed", "closed, nothing, 0 confirmed");
+  updating = false;
+  run(50);
+  expect("and there again", std::string(listens ? "listens, " : "closed, ") + ping(), "listens, pong, linked");
+  came(0x82);
+  relay_wanted = false;
+  run(50);
+  give(packet(0x02, units, ++count, {}));
+  run(50);
+  expect("switched off", about() + ", " + std::to_string(came(0x82).size()), "off, 0");
+  Bytes was = mine;
+  expect("a hello then", why(), no + "015a5a5a5a5a5a5a5a ");
+  mine = was;
+  expect("takes no key then", key_from(0, {k.rbegin(), k.rend()}), "126");
+  relay_wanted = true;
+  run(50);
+  give(packet(0x02, units, ++count, {}));
+  run(50);
+  expect("on again: the session is unknown", std::to_string(came(0x8F, &units).size()), "1");
+  expect("told to forget it", key_from(0, {}) + (relay_has ? ", kept" : ", gone"), "0, gone");
+  key_from(0, k);
+  hello();
+  ping();
+  lamp.hears = false;
+  give(sending({0x11, 1, 1}));
+  run(50);
+  bridge_key[0]++;
+  expect("another key while a message is out", key_from(0, Bytes(bridge_key, bridge_key + 16)) + (run(9000), to_bridge.clear(), ", " + hello()).substr(0, 4) + ", " + ping(), "0, 5a, pong, linked");
+  lamp.hears = true;
+  expect("the next one", sent_on(sending({0x11, 1, 1})), "delivered, 1x");
+  (void)fresh, (void)new_mine;
+}
+
 int main(int, char **argv) {
   test_version();
   test_tasmota();
@@ -764,9 +1413,47 @@ int main(int, char **argv) {
   zigbee_join();
   run(5000);
   expect("reports count anew after joining", state() + " " + std::to_string(status()["reports"]["failed"].as<int>()), "online 0");
+  test_relay();
   zigbee_leave();
   run(500);
   expect("no ping without a network", zigbee_ping() ? "yes" : "no", "no");
+  expect("nor one from the link", sent_on(sending({0x11, 1, 1}), 100), "offline, 0x");
+  zigbee_join();
+  run(5000);
+  expect("the same network keeps the key", relay_has ? "kept" : "gone", "kept");
+  callback(0x19, EzspArgs().u32(0x16));
+  joined = stored = false;
+  off_state = 1;
+  run(5000);
+  joined = stored = true;
+  callback(0x19, EzspArgs().u32(0x15));
+  run(100);
+  expect("so does being told to rejoin", state() + (relay_has ? ", kept" : ", gone"), "online, kept");
+  resets++;
+  run(1500);
+  expect("and a module that starts anew", state() + (relay_has ? ", kept" : ", gone"), "online, kept");
+  callback(0x19, EzspArgs().u32(0x16));
+  joined = stored = false;
+  off_state = 0;
+  run(3000);
+  expect("being removed doesn't", state() + (relay_has ? ", kept" : ", gone") + (relay_ready() ? ", ready" : ""), "no_network:removed, gone");
+  zigbee_join();
+  run(5000);
+  expect("and the bridge can hand over another", key_from(0, Bytes(bridge_key, bridge_key + 16)) + (relay_has ? ", kept" : ", gone"), "0, kept");
+  zigbee_leave();
+  run(500);
+  network_id = 2, network_told = false;
+  zigbee_join();
+  run(5000);
+  expect("one that doesn't say which it is", state() + (relay_has ? ", kept" : ", gone"), "online, kept");
+  zigbee_leave();
+  run(500);
+  network_told = true;
+  zigbee_join();
+  run(5000);
+  expect("another one doesn't", state() + (relay_has ? ", kept" : ", gone"), "online, gone");
+  zigbee_leave();
+  run(500);
   // A network from before, which the module formed as a coordinator.
   stored = true;
   node_type = 1;

@@ -5,6 +5,7 @@
 #include "zr_ezsp.h"
 #include "zr_log.h"
 #include "zr_map.h"
+#include "zr_relay.h"
 #include "zr_settings.h"
 #include "zr_wifi.h"
 
@@ -23,8 +24,9 @@ static const uint32_t ST_OK = 0x00, ST_NETWORK_UP = 0x15, ST_NETWORK_DOWN = 0x16
 
 static const int8_t TX_POWER = 20;  // dBm, the most an EFR32MG21A020 has
 static const uint8_t ENDPOINT = 1;
-static const uint16_t PROFILE_HA = 0x0104, DEVICE_RANGE_EXTENDER = 0x0008;
-static const uint16_t APS_OPTIONS = 0x0040 | 0x0100 | 0x1000;  // retry, route and address discovery
+static const uint16_t DEVICE_RANGE_EXTENDER = 0x0008;
+static const uint16_t APS_RETRY = 0x0040;
+static const uint16_t APS_OPTIONS = APS_RETRY | 0x0100 | 0x1000;  // route and address discovery
 static const uint8_t WELL_KNOWN_KEY[] = {'Z', 'i', 'g', 'B', 'e', 'e', 'A', 'l', 'l', 'i', 'a', 'n', 'c', 'e', '0', '9'};
 
 enum class State : uint8_t { Off, Starting, NoNetwork, Scanning, Choosing, Joining, Resuming, Online, Leaving, NoAnswer };
@@ -54,6 +56,7 @@ static uint8_t passes = 0;
 
 static uint8_t eui[8];
 static uint16_t node = 0xFFFE, pan = 0xFFFF;
+static uint8_t ext_pan[8];
 static uint8_t channel = 0;
 static int8_t power = 0;
 
@@ -67,11 +70,12 @@ static After after_leaving = After::Nothing;
 static const uint32_t LEFT_PAUSE = 500;  // ms from "left" to the search, for the stack to settle
 
 // The link picture, refreshed one command per loop pass.
-static ZbNeighbor neighbors[26];
+static ZbNeighbor neighbors[ZB_NEIGHBORS];
 static ZbChild children[32];
 static uint8_t neighbor_count = 0, child_count = 0;
 static uint8_t step = 0, step_index = 0, step_total = 0, step_seen = 0;
 static uint32_t refresh_at = 0;
+static bool listed = false;  // both lists were read since it is on the network
 static uint16_t next_hop = 0xFFFF, next_hop_new = 0xFFFF;
 static uint8_t hop_lqi = 0;
 static int8_t hop_rssi = 0;
@@ -79,7 +83,7 @@ static bool hop_rssi_known = false;
 
 static uint8_t zcl_seq = 0, zdo_seq = 0;
 static uint32_t report_due = 0, reports_ok = 0, reports_failed = 0;
-static uint64_t report_ok_at = 0;  // micros64(): millis() wraps after 49 days
+static uint64_t report_ok_at = 0, coordinator_at = 0;  // micros64(): millis() wraps after 49 days
 static uint8_t zcl_logged = 0;     // the first requests after joining are logged
 static bool report_asked = false;  // the question that refreshes the RSSI is out
 static const uint16_t TAG_REPORT = 0x01;  // the NCP returns only the low byte
@@ -177,8 +181,7 @@ static uint8_t read_network() {
   if (ezsp_cmd(CMD_GET_NODE_ID, EzspArgs(), r)) node = r.u16();
   if (ezsp_cmd(CMD_GET_NETWORK, EzspArgs(), r) && r.u32() == ST_OK) {
     type = r.u8();
-    uint8_t ext[8];
-    r.bytes(ext, 8);
+    r.bytes(ext_pan, 8);
     pan = r.u16();
     power = r.i8();
     channel = r.u8();
@@ -190,16 +193,19 @@ static void no_network(const char *why);
 
 static void went_online() {
   expect_ok(PSTR("transmit power"), cmd(CMD_SET_POWER, EzspArgs().u8((uint8_t)TX_POWER)));
-  if (read_network() == NODE_COORDINATOR) {
+  const uint8_t type = read_network();
+  if (type == NODE_COORDINATOR) {
     if (!old_network) zlog("zigbee", "the module holds a network it is the coordinator of, channel %u", channel);
     no_network("was_coordinator");
     old_network = true;
     return;
   }
+  if (type) relay_joined(ext_pan);
   if (state != State::Online) {
     enter(State::Online);
     error = "";
     step = 0;
+    listed = false;
     refresh_at = millis() + 1000;
     report_due = millis() + 15000;  // after the neighbors have been heard
     report_asked = false;
@@ -269,6 +275,7 @@ static void check_network() {
   uint8_t net = r.u8();
   if (net == 0) {
     zlog("zigbee", "removed from the network");
+    relay_key(nullptr, 0);  // the bridge has dropped its own, and may be unable to say so
     no_network("removed");
   } else if (net == 2) {
     if (state == State::Online) read_network();  // a channel, PAN or address change
@@ -398,32 +405,45 @@ static bool put_attribute(uint16_t cluster, uint16_t attr, ZclOut &o) {
       case 0x0006: o.str(ZR_VERSION); return true;
       case 0x0007: o.str(ezsp_stack_version()); return true;
       case 0x0008: o.str(wifi_hostname().c_str()); return true;
+      case 0x0009: o.u8(0x23).u32(wifi_address()); return true;
+      case 0x000A: o.u8(0x20).u8(settings_relay_on() ? RELAY_VERSION : 0); return true;
     }
   }
   return false;
 }
 
 static bool unicast(uint16_t dest, uint16_t profile, uint16_t cluster, uint8_t src_ep, uint8_t dst_ep, uint16_t tag,
-                    const uint8_t *p, uint8_t n) {
+                    const uint8_t *p, uint8_t n, uint16_t options = APS_OPTIONS) {
   uint32_t s = cmd(CMD_UNICAST, EzspArgs()
                                     .u8(0).u16(dest)
-                                    .u16(profile).u16(cluster).u8(src_ep).u8(dst_ep).u16(APS_OPTIONS).u16(0).u8(0)
+                                    .u16(profile).u16(cluster).u8(src_ep).u8(dst_ep).u16(options).u16(0).u8(0)
                                     .u16(tag).u8(n).bytes(p, n));
   if (s != ST_OK) zlog("zigbee", "message to 0x%04X not sent: status 0x%X", dest, (unsigned)s);
   return s == ST_OK;
 }
 
-static void on_zcl(uint16_t sender, uint16_t cluster, uint8_t src_ep, const uint8_t *m, uint8_t n) {
+static void on_zcl(uint32_t came_at, uint16_t sender, uint16_t cluster, uint8_t src_ep, uint8_t lqi, const uint8_t *m, uint8_t n) {
   if (n < 3) return;
   uint8_t fc = m[0];
-  if (fc & 0x08) return;  // from a server: nothing we asked for
-  bool vendor = fc & 0x04;
+  bool vendor = fc & 0x04, server = fc & 0x08;
   if (vendor && n < 5) return;
   uint8_t at = vendor ? 3 : 1;
   uint8_t tsn = m[at], command = m[at + 1];
   const uint8_t *p = m + at + 2;
   uint8_t left = n - at - 2;
   bool general = (fc & 3) == 0;
+  if (sender != 0x0000 && (server || (cluster != 0x0000 && cluster != ZR_CLUSTER)) &&
+      relay_heard(came_at, sender, PROFILE_HA, cluster, src_ep, lqi, m, n)) {
+    // A device's own word, for the bridge. If it wants to know that it arrived, it asks this unit.
+    if ((fc & 0x10) || (general && command != 0x0A)) return;
+    ZclOut o;
+    o.u8((server ? 0x10 : 0x18) | (vendor ? 0x04 : 0));
+    if (vendor) o.u8(m[1]).u8(m[2]);
+    o.u8(tsn).u8(0x0B).u8(command).u8(0x00);
+    unicast(sender, PROFILE_HA, cluster, ENDPOINT, src_ep, 0, o.d, o.len, APS_RETRY);
+    return;
+  }
+  if (server) return;
   if (zcl_logged < 20) {
     zcl_logged++;
     zlog("zigbee", "0x%04X asks: cluster 0x%04X, %s command 0x%02X, %u bytes", sender, cluster,
@@ -456,6 +476,12 @@ static void on_zcl(uint16_t sender, uint16_t cluster, uint8_t src_ep, const uint
     head(0x04);
     o.u8(0x88);  // read only
     if (left >= 2) o.u8(p[0]).u8(p[1]);
+  } else if (!general && !vendor && cluster == ZR_CLUSTER && command == 0x00) {
+    // Only the coordinator may have commands sent.
+    uint8_t status = sender == 0x0000 ? relay_key(p, left) : 0x7E;
+    if ((fc & 0x10) && !status) return;
+    head(0x0B);
+    o.u8(command).u8(status);
   } else {
     if (fc & 0x10) return;
     head(0x0B);
@@ -464,8 +490,22 @@ static void on_zcl(uint16_t sender, uint16_t cluster, uint8_t src_ep, const uint
   unicast(sender, PROFILE_HA, cluster, ENDPOINT, src_ep, 0, o.d, o.len);
 }
 
-static void send_report() {
-  ZclOut o;
+// The hostname goes in a message of its own: a long one doesn't fit beside the
+// rest. A bridge that is linked over Wi-Fi gets the address with it.
+static uint32_t address_told = 0;
+static void send_name() {
+  ZclOut name;
+  name.u8(0x18).u8(zcl_seq++).u8(0x0A).u16(0x0008);
+  put_attribute(ZR_CLUSTER, 0x0008, name);
+  if (relay_ready()) {
+    name.u16(0x0009);
+    put_attribute(ZR_CLUSTER, 0x0009, name);
+    address_told = wifi_address();
+  }
+  unicast(0x0000, PROFILE_HA, ZR_CLUSTER, ENDPOINT, 1, 0, name.d, name.len);
+}
+
+static void put_report(ZclOut &o) {
   o.u8(0x18).u8(zcl_seq++).u8(0x0A);
   for (uint16_t a = 0; a <= 7; a++) {
     if (a == 1 && next_hop == 0xFFFF) continue;
@@ -474,15 +514,16 @@ static void send_report() {
     o.u16(a);
     put_attribute(ZR_CLUSTER, a, o);
   }
+}
+
+static void send_report() {
+  ZclOut o;
+  put_report(o);
   if (!unicast(0x0000, PROFILE_HA, ZR_CLUSTER, ENDPOINT, 1, TAG_REPORT, o.d, o.len)) {
     reports_failed++;
     return;
   }
-  // The hostname goes in a message of its own: a long one doesn't fit beside the rest.
-  ZclOut name;
-  name.u8(0x18).u8(zcl_seq++).u8(0x0A).u16(0x0008);
-  put_attribute(ZR_CLUSTER, 0x0008, name);
-  unicast(0x0000, PROFILE_HA, ZR_CLUSTER, ENDPOINT, 1, 0, name.d, name.len);
+  send_name();
 }
 
 static bool ping_answer(uint16_t sender, uint16_t cluster, const uint8_t *m, uint8_t n, uint8_t lqi, int8_t rssi) {
@@ -521,8 +562,9 @@ static void on_incoming(EzspFrame &f) {
     hop_rssi_known = true;
   }
   if (profile == 0x0000) {
-    if (!ping_answer(sender, cluster, m, n, lqi, rssi)) map_zdo(sender, cluster, m, n);
-  } else if (type == 0 && dst_ep == ENDPOINT) on_zcl(sender, cluster, src_ep, m, n);
+    if (cluster == 0x8021 || cluster == 0x8022 || cluster == 0x8033) relay_heard(f.at, sender, 0x0000, cluster, 0, lqi, m, n);
+    else if (!ping_answer(sender, cluster, m, n, lqi, rssi)) map_zdo(sender, cluster, m, n);
+  } else if (type == 0 && dst_ep == ENDPOINT) on_zcl(f.at, sender, cluster, src_ep, lqi, m, n);
 }
 
 static void on_message_sent(EzspFrame &f) {
@@ -533,7 +575,8 @@ static void on_message_sent(EzspFrame &f) {
   uint16_t cluster = f.u16();
   for (int i = 0; i < 7; i++) f.u8();
   uint16_t tag = f.u16();
-  if (f.bad) return;
+  if (f.bad || relay_sent(tag, s == ST_OK)) return;
+  if (dest == 0x0000 && s == ST_OK) coordinator_at = micros64();
   if (tag != TAG_REPORT) {
     // The map asks many routers, some of them long gone: its failures are normal.
     if (s != ST_OK && cluster != 0x0031)
@@ -546,6 +589,9 @@ static void on_message_sent(EzspFrame &f) {
   } else {
     reports_failed++;
     zlog("zigbee", "report not delivered: status 0x%X", (unsigned)s);
+    ZclOut o;  // the bridge gets it the other way
+    put_report(o);
+    relay_heard(millis(), node, PROFILE_HA, ZR_CLUSTER, ENDPOINT, 0, o.d, o.len);
   }
 }
 
@@ -558,7 +604,7 @@ static void refresh_step() {
       step_index = step_seen = 0;
       next_hop_new = 0xFFFF;
       step_total = ezsp_cmd(CMD_NEIGHBOR_COUNT, EzspArgs(), r) ? r.u8() : 0;
-      if (step_total > 26) step_total = 26;
+      if (step_total > ZB_NEIGHBORS) step_total = ZB_NEIGHBORS;
       step = 1;
       break;
     case 1:
@@ -584,6 +630,7 @@ static void refresh_step() {
     case 2:
       if (step_seen >= step_total || step_index >= 32) {
         child_count = step_seen;
+        listed = true;
         step_index = 0;
         step = 3;
         break;
@@ -628,6 +675,11 @@ bool zigbee_zdo(uint16_t dest, uint16_t cluster, const uint8_t *payload, uint8_t
   if (sequence) *sequence = m[0];
   return unicast(dest, 0x0000, cluster, 0, 0, 0, m, len + 1);
 }
+
+bool zigbee_send(uint16_t dest, uint16_t profile, uint16_t cluster, uint8_t endpoint, uint16_t tag, const uint8_t *m, uint8_t n) {
+  return state == State::Online && unicast(dest, profile, cluster, profile ? ENDPOINT : 0, endpoint, tag, m, n, APS_RETRY);
+}
+uint32_t zigbee_unconfirmed() { return coordinator_at ? (micros64() - coordinator_at) / 1000000 : UINT32_MAX; }
 
 static void ping_loop() {
   if (!ping.running) return;
@@ -678,6 +730,8 @@ static void online_loop() {
     if (state != State::Online) return;
   }
   if (step || (int32_t)(now - refresh_at) >= 0) refresh_step();
+  // Another address is told at once, but only once: the next report has it, too.
+  if (relay_ready() && wifi_address() && wifi_address() != address_told) send_name();
   if ((int32_t)(now - report_due) < 0) return;
   if (!report_asked) {
     // Any answer from the coordinator brings a fresh RSSI for the report.
@@ -828,7 +882,9 @@ bool zigbee_active() { return state == State::Online && (ping.running || traffic
 bool zigbee_busy() { return state == State::Scanning || state == State::Joining || state == State::Leaving; }
 uint16_t zigbee_node() { return node; }
 const uint8_t *zigbee_eui() { return eui; }
+const uint8_t *zigbee_network() { return ext_pan; }
 
+// None while the table is read anew.
 uint8_t zigbee_neighbors(const ZbNeighbor *&list) {
   list = neighbors;
   return step == 1 ? 0 : neighbor_count;  // half replaced while step 1 runs
@@ -837,6 +893,7 @@ uint8_t zigbee_children(const ZbChild *&list) {
   list = children;
   return step == 2 ? 0 : child_count;
 }
+bool zigbee_lists_ready() { return state != State::Online || (listed && step != 1 && step != 2); }
 
 void zigbee_status(JsonObject o) {
   bool up = ezsp_link() == EzspLink::Up;

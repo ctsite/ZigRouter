@@ -21,6 +21,9 @@ the device would, by the signature tools/sign.py makes, unless --fail refuses
 all of them. --silent is a coordinator that confirms nothing, --alone a router
 that hears no device of its network, --client a computer on the serial bridge.
 --old is a module that still has the network it ran as a coordinator.
+--link ready is one with a Wi-Fi path to a bridge (docs/wifi-link.md), --link used
+one that carries messages now, and --link lost one whose bridge is silent.
+That bridge is --at HOST:PORT, where another one of these answers as --bridge NAME.
 """
 import argparse
 import json
@@ -46,6 +49,7 @@ class Device:
         self.interval, self.lang, self.bridge = 300, "", False
         self.hostname, self.signed_only, self.own, self.channel = "", True, a.own, "beta" if a.beta else "stable"
         self.ping_id, self.ping_at = 0, 0
+        self.relay_on = True
         self.ok, self.failed, self.last = 3, 0, time.time() - 130
         self.map_at = self.search_at = self.scan_at = self.gone = 0
         self.wifi = {"connected": not a.hotspot, "ssid": "" if a.hotspot else "Home", "error": "", "via": "hotspot" if a.hotspot else "home"}
@@ -199,7 +203,13 @@ class Device:
                 "lang": self.lang, "report_interval": self.interval, "migrated": "",
                 "wifi": self.wifi_status(),
                 "efr32": {"mode": "running", "rx_bytes": 0, "tx_bytes": 0, "bridge": {"on": self.bridge, "port": 8888 if self.bridge else 0, "client": "192.168.1.30" if self.bridge and self.a.client else ""}},
-                "zigbee": z, "update": self.update(), "names": self.names_status()}
+                "zigbee": z, "update": self.update(), "names": self.names_status(), "relay": self.relay()}
+
+    def relay(self):
+        on, link = self.relay_on, self.a.link
+        used = {"sent": 14, "failed": 1, "heard": 22, "used_ago": 20 if link == "used" else 5400} if link in ("used", "lost") else {}
+        at = {"bridge": self.a.at} if link and on and self.a.at else {}
+        return {"on": on, "key": bool(link), "linked": on and link in ("used", "ready"), **at, **used}
 
     def post(self, path, b):
         act = b.get("action")
@@ -210,6 +220,10 @@ class Device:
                 if self.a.fail:
                     return 500, {"error": "save_failed"}
                 self.signed_only = b["signed_only"]
+            if "relay" in b:
+                if self.a.fail:
+                    return 500, {"error": "save_failed"}
+                self.relay_on = b["relay"]
             if "channel" in b:
                 if self.a.fail:
                     return 409, {"error": "busy"}
@@ -315,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/api/status":
             self.reply(200, DEV.status())
         elif self.path == "/api/reach":
-            self.reply(200, {"via": DEV.wifi["via"], "product": "ZigRouter", "name": DEV.hostname or "zigrouter-7c2e", "version": DEV.version}, any_page=True)
+            self.reply(200, {"via": DEV.wifi["via"], **({"product": "NamiBridge32", "name": DEV.a.bridge} if DEV.a.bridge else {"product": "ZigRouter", "name": DEV.hostname or "zigrouter-7c2e"}), "version": DEV.version}, any_page=True)
         elif self.path == "/api/wifi/scan":
             DEV.scan_at = DEV.scan_at or time.time()
             if time.time() - DEV.scan_at < 2:
@@ -364,6 +378,9 @@ if __name__ == "__main__":
     p.add_argument("--closed", action="store_true")
     p.add_argument("--update", action="store_true")
     p.add_argument("--auto", type=float, default=0)
+    p.add_argument("--bridge", default="")
+    p.add_argument("--at", default="")
+    p.add_argument("--link", default="", choices=("", "ready", "used", "lost"))
     for flag in ("--hotspot", "--silent", "--alone", "--client", "--own", "--limited", "--beta", "--old"):
         p.add_argument(flag, action="store_true")
     DEV = Device(p.parse_args())

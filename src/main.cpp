@@ -10,6 +10,7 @@
 #include "zr_map.h"
 #include "zr_names.h"
 #include "zr_ota.h"
+#include "zr_relay.h"
 #include "zr_settings.h"
 #include "zr_tasmota.h"
 #include "zr_web.h"
@@ -159,6 +160,7 @@ void setup() {
   else zlog("boot", "no settings yet");
   migrate_from_tasmota();
   names_begin();
+  relay_begin();
   wifi_begin();
   web_begin();
   zigbee_begin();
@@ -169,6 +171,7 @@ void loop() {
   web_loop();
   efr32_loop();
   zigbee_loop();
+  relay_loop();
   map_loop();
   names_loop();
   ota_loop();

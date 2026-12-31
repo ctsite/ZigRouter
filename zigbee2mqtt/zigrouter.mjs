@@ -59,6 +59,9 @@ export default {
                 firmware: attribute("firmware", 0x0006, CHAR_STR),
                 zigbeeFirmware: attribute("zigbeeFirmware", 0x0007, CHAR_STR),
                 hostname: attribute("hostname", 0x0008, CHAR_STR),
+                // For bridges that use the Wi-Fi link (docs/wifi-link.md).
+                address: attribute("address", 0x0009, UINT32),
+                relay: attribute("relay", 0x000a, UINT8),
             },
             commands: {},
             commandsResponse: {},

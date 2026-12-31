@@ -118,6 +118,7 @@ async function poll() {
     take(j);
     if (S && S.update.state !== 'idle') otaErr = '';  // it did take it
     offline = false; lostAt = 0;
+    if (S) askBridge();
     if (S && !pickLang.done) { L = pickLang(S.lang); pickLang.done = true; applyLang(); }
     if (S) updated();
     if (S && S.names && S.names.rev !== N.rev && S.wifi.via !== 'hotspot') await loadNames();
@@ -412,7 +413,7 @@ function render() {
   else { h = mainScreen(); key = 'main:' + tab; }
   paint(key, h + langMenuHtml());
   const cv = document.getElementById('map');
-  if (cv) map3d.mount(cv, { pick: tapNode, name: i => cut(nodeName(i), 16) });
+  if (cv) { map3d.mount(cv, { pick: tapNode, name: i => cut(nodeName(i), 16) }); map3d.wifi(wifiPath()); }
 }
 
 function offlineScreen() {
@@ -535,9 +536,25 @@ function oldNet() { return S.zigbee.state === 'no_network' && S.zigbee.error ===
 function stackName() { return S.zigbee.stack ? 'EmberZNet ' + S.zigbee.stack : '—'; }
 // The name given in Tasmota, else the model, else the address.
 function deviceName(n) { const d = N.by[n]; return d && (d[1] || d[2]) || hex4(n); }
-function nodeLabel(n) { return n === 0 ? t('m.coordinator') : deviceName(n); }
+function nodeLabel(n) { return n === 0 ? B.name || t('m.coordinator') : deviceName(n); }
 // The coordinator's own web page, once its address is known.
-function coordUrl() { return S.names && S.names.host && S.wifi.via !== 'hotspot' ? 'http://' + S.names.host + '/' : ''; }
+function coordHost() { return S.wifi.via === 'hotspot' ? '' : (S.names && S.names.host) || (S.relay && S.relay.bridge) || ''; }
+function coordUrl() { const h = coordHost(); return h && (h === S.names.host || B.name) ? 'http://' + h + '/' : ''; }
+// What it is called, asked of the coordinator itself: a bridge of this family
+// lets any page read that. Others don't, and stay "Coordinator".
+let B = { host: '', name: '', product: '' };
+async function askBridge() {
+  const host = coordHost();
+  if (host === B.host) return;
+  B = { host: host, name: '', product: '' };
+  if (!host) return;
+  try {
+    const r = await call('http://' + host + '/api/reach', { referrerPolicy: 'no-referrer' }, 8000), j = JSON.parse(r.text);
+    if (!r.ok || host !== B.host || typeof j.name !== 'string') return;
+    B.name = cut(j.name, 40); B.product = typeof j.product === 'string' ? cut(j.product, 40) : '';
+    if (!busyInput()) render();
+  } catch (e) { /* it isn't one, or it is away */ }
+}
 // It opens beside this page and isn't told where the visitor came from, like a typed address.
 function newTab(url) { return ' href="' + esc(url) + '" target="_blank" rel="noreferrer" title="' + T('co.open') + '"'; }
 function cut(s, n) { const a = Array.from(s); return a.length > n ? a.slice(0, n - 1).join('') + '…' : s; }
@@ -581,7 +598,8 @@ function infoText() {
     'wifi: ' + (w.connected ? w.rssi + ' dBm, channel ' + w.channel : 'not connected ' + w.error), 'module: ' + S.efr32.mode + ', bridge ' + (S.efr32.bridge.on ? 'on' : 'off'),
     'zigbee: ' + z.state + (z.error ? ' (' + z.error + ')' : '') + ', ' + stackName(),
     z.state === 'online' ? 'channel ' + z.channel + ', neighbors ' + z.neighbors + ', children ' + z.children + (h ? ', next hop ' + (h.node ? 'router' : 'coordinator') + ' LQI ' + h.lqi + ' ' + h.rssi + ' dBm' : '') : '',
-    r ? 'reports: ' + r.ok + ' confirmed, ' + r.failed + ' failed' + (r.last_ago != null ? ', last ' + r.last_ago + ' s ago' : '') + ', every ' + S.report_interval + ' s' : ''].filter(Boolean).join('\n');
+    r ? 'reports: ' + r.ok + ' confirmed, ' + r.failed + ' failed' + (r.last_ago != null ? ', last ' + r.last_ago + ' s ago' : '') + ', every ' + S.report_interval + ' s' : '',
+    S.relay && S.relay.key ? 'wifi path: ' + (S.relay.on ? S.relay.linked ? 'linked' : 'not linked' : 'off') + (S.relay.used_ago != null ? ', ' + S.relay.sent + ' delivered, ' + S.relay.failed + ' failed, ' + S.relay.heard + ' from devices, last ' + S.relay.used_ago + ' s ago' : '') : ''].filter(Boolean).join('\n');
 }
 
 /* ---------- Zigbee ---------- */
@@ -618,6 +636,20 @@ function pingResult() {
   return alertBox(p.ok === p.of ? 'g' : 'w', t(p.ok === p.of ? 'zb.ping_ok' : 'zb.ping_some', o) + ' ' + t('zb.ping_time', o));
 }
 
+// The Wi-Fi path to the bridge. '': none was set up, or it is switched off.
+function wifiPath() {
+  const r = S.relay;
+  return !r || !r.on || !r.key ? '' : !r.linked ? 'lost' : r.used_ago != null && r.used_ago < 60 ? 'used' : 'ready';
+}
+// Only for whom it concerns: a bridge has set it up, or it was switched off here.
+function wifiCard() {
+  const r = S.relay, now = wifiPath();
+  if (!r || (r.on && !r.key)) return '';
+  const how = !r.on ? t('rl.off') : now === 'lost' ? t('rl.wait') : r.used_ago != null ? t('rl.used', { t: ago(r.used_ago) }) : t('rl.none');
+  return hd(T('h.wifipath')) + '<div class="card"><div class="r"><span class="tx"><span class="t1" id="rl-l">' + T('rl.title') + '</span><span class="t2">' + esc(how) + '</span></span>' +
+    '<button class="sw" role="switch" aria-checked="' + r.on + '" aria-labelledby="rl-l" data-a="relay"><i></i></button></div></div>' + failed('relay') + '<p class="note">' + T('rl.note') + '</p>';
+}
+
 function zigbeeTab() {
   const z = S.zigbee, br = S.efr32.bridge, r = z.reports, run = again && again.phase === 'run', on = z.state === 'online' && !br.on && !run, now = zbNow(), h = z.next_hop;
   const opts = INTERVALS.map(x => '<option value="' + x[0] + '"' + (x[0] === S.report_interval ? ' selected' : '') + '>' + T(x[1]) + '</option>').join('') +
@@ -631,7 +663,7 @@ function zigbeeTab() {
     (on ? row(T('k.last_report'), r && r.last_ago != null ? T('zb.ago', { t: ago(r.last_ago) }) : T('zb.never'), unheard() ? 'warn' : '') +
       (sent && sent.phase === 'run' ? working(t('zb.report_sending')) : action('zbreport', T('zb.report_now'))) : '') + '</div>' + failed('interval') +
     (sent && sent.phase !== 'run' ? alertBox(sent.phase === 'ok' ? 'g' : '', t(sent.phase === 'ok' ? 'zb.report_ok' : 'zb.report_bad')) : '') +
-    '<p class="note">' + T('zb.reports_note') + '</p>' +
+    '<p class="note">' + T('zb.reports_note') + '</p>' + wifiCard() +
     hd(T('h.module')) + '<div class="card">' +
     '<div class="r"><span class="tx"><span class="t1" id="br-l">' + T('zb.bridge') + '</span><span class="t2">' + (br.on && br.port ? esc(pair('TCP ' + (S.wifi.ip || '') + ':' + br.port, br.client ? t('zb.bridge_client', { ip: br.client }) : '')) : T('zb.bridge_off')) + '</span></span>' +
     '<button class="sw" role="switch" aria-checked="' + br.on + '" aria-labelledby="br-l" data-a="bridge"' + (run ? ' disabled' : '') + '><i></i></button></div>' +
@@ -688,7 +720,7 @@ function namesScreen() {
   const some = hits.filter(d => d[1]), none = hits.filter(d => !d[1]);
   return topBar(true) + '<div class="main tabbed">' + h1(T('nm.title'), false, pill('nameall', T('nm.again'), run)) + lost() +
     '<div class="card">' + (run ? working(t('nm.reading'), n.done ? String(n.done) : '') : '<div class="r"><span class="tile">' + ic('tag', 22) + '</span><span class="tx"><span class="t1">' + T('nm.count', { n: n.count }) + '</span><span class="t2">' + esc(namesAge()) + '</span></span></div>') +
-    '<a class="r"' + newTab(coordUrl()) + '><span class="k">Tasmota</span><span class="v">' + esc(n.host) + '</span>' + ic('ext', 18, 'chev') + '</a></div>' +
+    '<a class="r"' + newTab(coordUrl()) + '><span class="k">' + esc(B.product || 'Tasmota') + '</span><span class="v">' + esc(B.name || n.host) + '</span>' + ic('ext', 18, 'chev') + '</a></div>' +
     namesFail(null) + (n.other && !run ? alertBox('w', t('nm.other')) : '') +
     (N.list.length > 7 ? '<div class="pw">' + ic('search', 20) + '<input id="nq" type="text" inputmode="search" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="search" aria-label="' + T('nm.search') + '" placeholder="' + T('nm.search') + '"></div>' : '') +
     (n.count && !N.list.length ? skeleton(3, '<span class="tile"></span>') : '') +
@@ -717,9 +749,16 @@ function openNames() { F = { ip: '', pass: '', show: false, q: '', edit: false, 
 /* ---------- the network map ---------- */
 function nodeName(i) {
   const n = M && M.nodes[i];
-  return !n ? '' : i === 0 ? devName() : n[1] === 0 ? t('m.coordinator') : deviceName(n[0]);
+  return !n ? '' : i === 0 ? devName() : n[1] === 0 ? nodeLabel(0) : deviceName(n[0]);
 }
 function nodeKind(i) { return t(i === 0 ? 'm.this' : ['m.coordinator', 'm.router', 'm.end', 'm.unknown'][M.nodes[i][1]]); }
+// A coordinator's address is always 0, so it tells nothing.
+function nodeAddr(i) { return M.nodes[i][1] === 0 && i ? '' : hex4(M.nodes[i][0]); }
+function nodeModel(i) { const d = N.by[M.nodes[i][0]]; return M.nodes[i][1] === 0 && i ? B.product : d && d[2] || ''; }
+function about(i) {
+  const name = nodeName(i), also = i && M.nodes[i][1] === 0 ? B.product : nodeAddr(i);
+  return pair(nodeKind(i) === name ? '' : nodeKind(i), also === name ? '' : also);
+}
 function nodeLinks(i) {
   return map3d.links().filter(l => l.a.i === i || l.b.i === i).map(l => {
     const mine = l.a.i === i;
@@ -737,6 +776,12 @@ function tapNode(i) {
 function nodeRow(i, text, extra) {
   const url = nodeUrl(i);
   return (url ? '<a' + newTab(url) : '<button') + ' class="r" data-a="node" data-v="' + i + '"' + (extra || '') + '><span class="tile">' + ic(i === 0 ? 'router' : kindIcon(M.nodes[i][1]), 22) + '</span><span class="tx">' + text + '</span>' + (url ? ic('ext', 18, 'chev') + '</a>' : '</button>');
+}
+const AIR = { used: 'm.w_used', ready: 'm.w_ready', lost: 'm.w_lost' };
+// The other end of the Wi-Fi path, for the two nodes that have one, else -1.
+function wifiEnd(i) {
+  const c = wifiPath() ? M.nodes.findIndex((n, k) => k && n[1] === 0) : -1;
+  return c < 0 ? -1 : i === 0 ? c : i === c ? 0 : -1;
 }
 async function loadMap() {
   clearTimeout(mapTimer);
@@ -768,22 +813,24 @@ async function drawMap() {
   loadMap();
 }
 function mapScreen() {
-  const run = !M || M.state === 'running', p = M && mapPick >= 0 ? M.nodes[mapPick] : null;
+  // Without a coordinator on the map there is nowhere for the arc to end.
+  const run = !M || M.state === 'running', arc = M && wifiEnd(0) >= 0, p = M && mapPick >= 0 ? M.nodes[mapPick] : null;
   const key = (c, k) => '<span><i class="mc-' + c + '"></i>' + T(k) + '</span>', lk = (n, k) => '<span><i class="ln l' + n + '"></i>' + T(k) + '</span>';
   let side = '';
   if (p) {
-    const ls = nodeLinks(mapPick);
-    side = hd(esc(nodeName(mapPick))) + '<div class="card">' + row(T('k.type'), esc(nodeKind(mapPick))) + (N.by[p[0]] && N.by[p[0]][2] ? row(T('k.model'), esc(N.by[p[0]][2])) : '') + row(T('k.node'), esc(hex4(p[0]))) +
+    const ls = nodeLinks(mapPick), far = wifiEnd(mapPick), air = wifiPath();
+    side = hd(esc(nodeName(mapPick))) + '<div class="card">' + row(T('k.type'), esc(nodeKind(mapPick))) + (nodeModel(mapPick) ? row(T('k.model'), esc(nodeModel(mapPick))) : '') + (nodeAddr(mapPick) ? row(T('k.node'), nodeAddr(mapPick)) : '') +
       (/[1-9a-f]/.test(p[3]) ? row(T('k.eui'), '0x' + esc(p[3])) : '') + (p[2] === 3 ? row(T('k.state'), T('m.silent'), 'warn') : '') +
       (mapPick && p[1] ? askRow(p[0]) : '') + (nodeUrl(mapPick) ? '<a class="r lnk"' + newTab(nodeUrl(mapPick)) + '><span class="tx">' + T('co.open') + '</span>' + ic('ext', 18, 'chev') + '</a>' : '') + '</div>' + namesFail(p[0]) +
+      (far < 0 ? '' : hd(T('h.wifipath')) + '<div class="card">' + nodeRow(far, '<span class="t1 el">' + esc(nodeName(far)) + '</span><span class="facts">' + bars(air === 'lost' ? 0 : wifiLevel(S.wifi.rssi)) + '<span>' + T(AIR[air]) + '</span></span>') + '</div>') +
       (ls.length ? hd(T('m.links')) + '<div class="card">' + ls.map(l => nodeRow(l.to, '<span class="t1 el">' + esc(nodeName(l.to)) + '</span><span class="facts">' + bars(map3d.tier(l.q)) + '<span>' + esc(lqiWord(l.q)) + '</span><span>' +
         (l.hears && l.heard ? T('m.both', { a: l.hears, b: l.heard }) : l.q ? T('m.one', { a: l.q }) : '') + '</span></span>')).join('') + '</div>' : '');
   }
   const rank = i => i === 0 ? 0 : M.nodes[i][1] === 0 ? 1 : 2;
   const list = M && M.nodes.length ? hd(T('m.nodes')) + '<div class="card">' + M.nodes.map((n, i) => i).sort((a, b) => rank(a) - rank(b) || nodeName(a).localeCompare(nodeName(b), L, { numeric: true })).map(i => {
     const n = M.nodes[i], ls = nodeLinks(i), q = ls.length ? ls[0].q : 0;
-    return nodeRow(i, '<span class="t1 el">' + esc(nodeName(i)) + '</span><span class="t2">' + esc(pair(nodeKind(i) === nodeName(i) ? '' : nodeKind(i), hex4(n[0]) === nodeName(i) ? '' : hex4(n[0]))) + '</span><span class="facts">' + bars(map3d.tier(q)) + '<span>' + esc(lqiWord(q)) + '</span>' +
-      (n[2] === 3 ? '<span class="bad">' + T('m.silent') + '</span>' : '<span>' + T(ls.length === 1 ? 'm.count1' : 'm.count', { n: ls.length }) + '</span>') + '</span>', i === mapPick ? ' aria-current="true"' : '');
+    return nodeRow(i, '<span class="t1 el">' + esc(nodeName(i)) + '</span>' + (about(i) ? '<span class="t2">' + esc(about(i)) + '</span>' : '') + '<span class="facts">' + bars(map3d.tier(q)) + '<span>' + esc(lqiWord(q)) + '</span>' +
+      (n[2] === 3 ? '<span class="bad">' + T('m.silent') + '</span>' : '<span>' + esc(pair(t(ls.length === 1 ? 'm.count1' : 'm.count', { n: ls.length }), wifiEnd(i) < 0 ? '' : 'Wi-Fi')) + '</span>') + '</span>', i === mapPick ? ' aria-current="true"' : '');
   }).join('') + '</div>' : '';
   const off = mapErr && S.zigbee.state !== 'online';
   return topBar(true) + '<div class="main tabbed">' + h1(T('h.map'), false, pill('redraw', T('m.redraw'), run && !mapErr)) +
@@ -791,8 +838,8 @@ function mapScreen() {
     '<div class="card stage"><canvas id="map" tabindex="0" role="img" aria-label="' + T('m.hint') + '"></canvas><div class="zm"><button data-a="zoomin" aria-label="' + T('m.zoom_in') + '">' + ic('plus', 20) + '</button><button data-a="zoomout" aria-label="' + T('m.zoom_out') + '">' + ic('minus', 20) + '</button></div>' +
     (run && !mapErr ? '<div class="wait" aria-hidden="true"><span class="spin"></span>' + (M ? T('m.found', { n: M.nodes.length }) : '') + '</div>' : '') + '</div>' +
     '<div class="key">' + key('self', 'm.this') + key('coord', 'm.coordinator') + key('node', 'm.router') + '</div>' +
-    '<div class="key">' + lk(4, 'm.strong') + lk(3, 'm.good') + lk(2, 'm.fair') + lk(1, 'm.weak') + '</div>' +
-    '<p class="note">' + T('m.hint') + (coordUrl() ? ' ' + T('m.hint_open') : '') + '</p>' + side + (M && M.nodes.length > 1 && !(S.names && S.names.host) ? '<div class="card">' + namesRow() + '</div>' : '') + list + '</div>' + tabBar();
+    '<div class="key">' + lk(4, 'm.strong') + lk(3, 'm.good') + lk(2, 'm.fair') + lk(1, 'm.weak') + (arc ? lk('w', 'h.wifipath') : '') + '</div>' +
+    '<p class="note">' + T('m.hint') + (arc ? ' ' + T('m.hint_wifi') : '') + (coordUrl() ? ' ' + T('m.hint_open') : '') + '</p>' + side + (M && M.nodes.length > 1 && !(S.names && S.names.host) ? '<div class="card">' + namesRow() + '</div>' : '') + list + '</div>' + tabBar();
 }
 
 /* ---------- settings ---------- */
@@ -1023,6 +1070,10 @@ async function setOnly(on) {
   render();
   try { await api('/api/settings', { signed_only: on }); } catch (e) { S.signed_only = !on; oops = 'only'; render(); }
 }
+async function setRelay(on) {
+  oops = ''; S.relay.on = on; render();
+  try { await api('/api/settings', { relay: on }); } catch (e) { S.relay.on = !on; oops = 'relay'; render(); }
+}
 // Another channel has other versions: the device looks at once what there is.
 async function setChannel(el) {
   const was = S.update;
@@ -1117,6 +1168,7 @@ app.addEventListener('click', async ev => {
     poll();
   }
   else if (a === 'only') setOnly(!S.signed_only);
+  else if (a === 'relay') setRelay(!S.relay.on);
   else if (a === 'upload') document.getElementById('f-bin').click();
   else if (a === 'restart') ask({ title: t('a.restart_title'), lead: t('a.restart_lead'), go: t('a.restart_go'), doing: t('zb.st_restart'), act: async () => {
     await api('/api/restart', {}); U = { phase: 'restart', plain: true }; tab = 'settings'; waitBack(Date.now());

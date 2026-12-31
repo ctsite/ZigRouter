@@ -6,7 +6,7 @@ const map3d = (() => {
   let cv = null, g = null, W0 = 0, H0 = 0, dpr = 1, raf = 0, last = 0;
   let nodes = [], links = [], byAddr = new Map(), hop = null, onPick = null, names = i => '';
   let heat = 0, yaw = .6, pitch = .42, zoom = 1, fit = 1, spin = true, vx = 0, vy = 0, hover = -1, picked = -1;
-  let C = {}, quiet = false;
+  let C = {}, quiet = false, air = '';
   // Where the camera looks, how close, and the floor's height.
   let eye = { x: 0, y: 0, z: 0 }, close = 1, floor = 1, mid = eye;
   const pts = new Map();
@@ -16,7 +16,7 @@ const map3d = (() => {
   const mix = (a, b, k) => { const x = rgb(a), y = rgb(b); return 'rgb(' + x.map((v, i) => Math.round(v + (y[i] - v) * k)).join() + ')'; };
   function colors() {
     const s = getComputedStyle(document.documentElement), v = n => s.getPropertyValue('--' + n).trim();
-    C = { card: v('m-card'), ink: v('m-ink'), sub: v('m-sub'), line: v('m-line'), coord: v('m-coord'), self: v('m-self'), node: v('m-node'), l: [v('m-l0'), v('m-l1'), v('m-l2'), v('m-l3'), v('m-l4')] };
+    C = { card: v('m-card'), ink: v('m-ink'), sub: v('m-sub'), line: v('m-line'), coord: v('m-coord'), self: v('m-self'), node: v('m-node'), wifi: v('m-wifi'), l: [v('m-l0'), v('m-l1'), v('m-l2'), v('m-l3'), v('m-l4')] };
   }
   // 0 unknown, then weak, fair, good, strong.
   const tier = q => !q ? 0 : q < 60 ? 1 : q < 120 ? 2 : q < 180 ? 3 : 4;
@@ -139,10 +139,44 @@ const map3d = (() => {
     g.globalAlpha = 1;
 
     for (const n of nodes) { n.p = project(n.x, n.y, n.z); n.r = size(n) * n.p.k * Math.sqrt(zoom * close) * Math.min(1, (now - n.born) / 450 + (quiet ? 1 : .05)); }
-    const list = links.map(l => ({ l: l, d: (l.a.p.d + l.b.p.d) / 2 + .02 })).concat(nodes.map(n => ({ n: n, d: n.p.d })));
+    const list = links.map(l => ({ l: l, d: (l.a.p.d + l.b.p.d) / 2 + .02 })).concat(nodes.map(n => ({ n: n, d: n.p.d }))), way = arc();
+    if (way) list.push({ way: way, d: (way.a.p.d + way.b.p.d) / 2 + .01 });
     list.sort((a, b) => b.d - a.d);
-    for (const it of list) if (it.l) drawLink(it.l, focus, now); else drawNode(it.n, focus, near, now);
-    labels(focus, near);
+    for (const it of list) if (it.l) drawLink(it.l, focus, now); else if (it.n) drawNode(it.n, focus, near, now); else drawArc(way, focus, now);
+    labels(focus, near, way);
+  }
+
+  // The Wi-Fi path between this device and the coordinator leaves the mesh and
+  // runs above it, so it can't be taken for one of its links.
+  function arc() {
+    const a = nodes[0], b = nodes.find(n => n.i && n.type === 0);
+    if (!air || !b) return null;
+    // As high on the screen whatever the zoom, or its top would leave the picture.
+    const up = (.5 * fit + .2 * Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z)) / (close * Math.max(1, zoom)), p = [];
+    for (let i = 0; i <= 40; i++) {
+      const f = i / 40, q = project(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f - up * 4 * f * (1 - f), a.z + (b.z - a.z) * f);
+      if ([a, b].every(n => Math.hypot(q.x - n.p.x, q.y - n.p.y) > n.r + 2)) p.push(q);
+    }
+    return p.length > 2 ? { a: a, b: b, p: p } : null;
+  }
+  function drawArc(w, focus, now) {
+    const on = !focus || w.a === focus || w.b === focus, k = (w.a.p.k + w.b.p.k) / 2;
+    g.globalAlpha = on ? 1 : .2;
+    g.strokeStyle = air === 'lost' ? C.l[0] : C.wifi;
+    g.lineWidth = (on && focus ? 2.8 : 2.2) * k;
+    g.lineCap = 'round';
+    g.setLineDash(air === 'lost' ? [1, 6] : [6, 6]);
+    g.beginPath(); w.p.forEach((q, i) => i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)); g.stroke();
+    g.setLineDash([]);
+    if (air === 'used') {
+      // Both ways: commands one way, what devices report the other.
+      g.fillStyle = C.wifi;
+      for (let i = 0; i < 4; i++) {
+        const f = quiet ? (i + 1) / 5 : (now / 3200 + (i >> 1) / 2) % 1, q = w.p[Math.round((i & 1 ? 1 - f : f) * (w.p.length - 1))];
+        g.beginPath(); g.arc(q.x, q.y, 3 * k, 0, 7); g.fill();
+      }
+    }
+    g.globalAlpha = 1;
   }
 
   function drawLink(l, focus, now) {
@@ -192,7 +226,7 @@ const map3d = (() => {
     g.globalAlpha = 1;
   }
 
-  function labels(focus, near) {
+  function labels(focus, near, way) {
     const boxes = [];
     const put = (text, x, y, font, color, own) => {
       g.font = font;
@@ -209,6 +243,10 @@ const map3d = (() => {
     };
     g.textAlign = 'center'; g.textBaseline = 'middle';
     const fam = getComputedStyle(document.body).fontFamily;
+    if (way && (!focus || focus === way.a || focus === way.b)) {
+      const top = way.p.reduce((a, b) => b.y < a.y ? b : a);
+      put('Wi-Fi', top.x, Math.max(10, top.y - 11), '600 12px ' + fam, air === 'lost' ? C.sub : C.wifi);
+    }
     const few = nodes.filter(n => n.type !== 2).length <= 14 * zoom * zoom;  // zooming in makes room for more
     const rank = n => n === focus ? 0 : n.i === 0 ? 1 : n.type === 0 ? 2 : near.has(n) ? 3 : 4 + n.p.d;
     for (const n of nodes.slice().sort((a, b) => rank(a) - rank(b))) {
@@ -306,8 +344,11 @@ const map3d = (() => {
   // Forgets the layout, for a new drawing.
   function clear() { nodes = []; links = []; byAddr = new Map(); hop = null; picked = hover = -1; heat = 0; }
 
+  // '' without one, else used, ready or lost.
+  function wifi(state) { if (state !== air) { air = state; again(); } }
+
   window.addEventListener('resize', resize);
   const dark = matchMedia('(prefers-color-scheme: dark)');
   if (dark.addEventListener) dark.addEventListener('change', () => { colors(); again(); });  // Safari 13 has none
-  return { mount, data, pick, clear, zoomBy, tier, links: () => links };
+  return { mount, data, pick, wifi, clear, zoomBy, tier, links: () => links };
 })();

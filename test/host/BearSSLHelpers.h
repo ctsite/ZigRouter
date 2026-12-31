@@ -15,6 +15,7 @@ class HashSHA256 {
   void begin() { EVP_DigestInit(c, EVP_sha256()); }
   void add(const void *p, uint32_t n) { EVP_DigestUpdate(c, p, n); }
   void end() { EVP_DigestFinal(c, out, nullptr); }
+  const void *hash() { return out; }
   unsigned char out[32];
 
  private:

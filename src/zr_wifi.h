@@ -14,6 +14,8 @@ void wifi_join(const String &ssid, const String &password);  // save and join
 bool wifi_connected();
 bool wifi_hotspot_on();
 String wifi_hotspot_ssid();
+int8_t wifi_signal();          // dBm, 0 off the home network
+uint32_t wifi_address();       // a.b.c.d as a << 24 | b << 16 | c << 8 | d, 0 off the home network
 String wifi_hostname();        // the one from the settings, or zigrouter-xxxx
 void wifi_hostname_changed();  // takes the one now in the settings
 String wifi_id();  // last 4 hex digits of the station MAC, upper case

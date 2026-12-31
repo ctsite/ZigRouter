@@ -8,6 +8,7 @@
   /* Only the network map and its key. */
   --m-card: #FFFFFF; --m-ink: #1C1C1E; --m-sub: #5F5F64; --m-line: #E3E3E8; --m-coord: #F47230; --m-self: #00B894; --m-node: #8A8A93;
   --m-l0: #B4B4BA; --m-l1: #84B9F3; --m-l2: #519CED; --m-l3: #2370CD; --m-l4: #0F4A96;
+  --m-wifi: #7A3FD0;
   color-scheme: light dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -18,6 +19,7 @@
     --bad: #FF6961; --badbg: rgba(255,69,58,.18); --pop: #2C2C2E; --scrim: rgba(0,0,0,.6);
     --m-card: #1C1C1E; --m-ink: #F2F2F7; --m-sub: #AEAEB2; --m-line: #333338; --m-coord: #E76624; --m-self: #00A888; --m-node: #A0A0A8;
     --m-l0: #5C5C63; --m-l1: #1757AC; --m-l2: #257DE0; --m-l3: #6AABF1; --m-l4: #CCE3FD;
+    --m-wifi: #C09BFF;
   }
 }
 * { box-sizing: border-box; }
@@ -108,6 +110,7 @@ h2 { margin: 0; font-size: 22px; line-height: 1.3; font-weight: 700; overflow-wr
 .chev.down { transform: rotate(90deg); }
 .chev.up { transform: rotate(-90deg); }
 .facts { display: grid; grid-template-columns: 18px minmax(70px, max-content) auto; justify-content: start; align-items: center; gap: 8px; margin-top: 4px; font-size: 12px; line-height: 15px; color: var(--sub); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.facts > :last-child { white-space: normal; }
 .facts > .bad { font-weight: 600; color: var(--bad); }
 .more { position: relative; padding-left: 54px; }
 .dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 4px; background: currentColor; animation: pulse 1.6s ease-in-out infinite; }
@@ -219,6 +222,7 @@ textarea.in { height: 220px; padding: 10px 12px; font: 12px/1.5 ui-monospace, Me
 .mc-self { background: var(--m-self); } .mc-coord { background: var(--m-coord); } .mc-node { background: var(--m-node); }
 .key .l4 { height: 4px; background: var(--m-l4); } .key .l3 { height: 3px; background: var(--m-l3); }
 .key .l2 { height: 2px; background: var(--m-l2); } .key .l1 { height: 1.5px; background: var(--m-l1); }
+.key .lw { height: 0; border-top: 2px dashed var(--m-wifi); border-radius: 0; }
 
 @keyframes fade { from { opacity: 0; transform: translateY(8px); } }
 @keyframes up { from { transform: translateY(100%); } }

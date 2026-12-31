@@ -48,7 +48,8 @@ assert(!Object.values(Clusters).some((c) => c.ID === custom.def.ID), "the cluste
 
 const seen = {basic: {}, report: null};
 for (const line of readFileSync(log, "utf8").split("\n")) {
-    const tx = line.match(/^TX \w+ 0104 (\w+) (\w+)$/);
+    // To the coordinator: what goes to other nodes is a bridge's, made up by the test.
+    const tx = line.match(/^TX 0000 0104 (\w+) (\w+)$/);
     if (!tx) continue;
     const data = Buffer.from(tx[2], "hex"), id = Number.parseInt(tx[1], 16);
     const f = Frame.fromBuffer(id, Header.fromBuffer(data), data, clusters);

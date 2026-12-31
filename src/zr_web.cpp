@@ -13,6 +13,7 @@
 #include "zr_names.h"
 #include "zr_origin.h"
 #include "zr_ota.h"
+#include "zr_relay.h"
 #include "zr_settings.h"
 #include "zr_upload.h"
 #include "zr_wifi.h"
@@ -204,6 +205,7 @@ static void handle_status() {
   zigbee_status(d["zigbee"].to<JsonObject>());
   ota_status(d["update"].to<JsonObject>());
   names_status(d["names"].to<JsonObject>());
+  relay_status(d["relay"].to<JsonObject>());
   send_json(200, d);
   ota_told();
 }
@@ -346,6 +348,7 @@ static void handle_settings() {
     if (on != settings_signed_only()) zlog("ota", "official versions only: %s", on ? "on" : "off");
     settings_set_signed_only(on);
   }
+  if (body["relay"].is<bool>()) settings_set_relay_on(body["relay"]);
   if (body["lang"].is<const char *>()) {
     String lang = body["lang"].as<String>();
     if (lang.length() > 15) return send_error(400, "bad_request");

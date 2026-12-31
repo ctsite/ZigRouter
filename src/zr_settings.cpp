@@ -98,6 +98,31 @@ void settings_set_beta(bool on) {
   else g_settings.remove("channel");
 }
 
+// Both in one text of 48 hex digits.
+bool settings_relay_key(RelayKey &out) {
+  const char *s = g_settings["relay_key"] | "";
+  if (strlen(s) != sizeof(out) * 2) return false;
+  uint8_t *to = (uint8_t *)&out;
+  for (size_t i = 0; i < sizeof(out); i++) {
+    char two[3] = {s[i * 2], s[i * 2 + 1], 0};
+    to[i] = strtoul(two, nullptr, 16);
+  }
+  return true;
+}
+bool settings_set_relay_key(const RelayKey *k) {
+  if (k) {
+    char s[sizeof(*k) * 2 + 1];
+    for (size_t i = 0; i < sizeof(*k); i++) snprintf_P(s + i * 2, 3, PSTR("%02X"), ((const uint8_t *)k)[i]);
+    g_settings["relay_key"] = s;
+  } else g_settings.remove("relay_key");
+  return settings_save();
+}
+bool settings_relay_on() { return !(g_settings["relay_off"] | false); }
+void settings_set_relay_on(bool on) {
+  if (on) g_settings.remove("relay_off");
+  else g_settings["relay_off"] = true;
+}
+
 uint16_t settings_clear_foreign() {
   return clear_folder(LittleFS, "", [](const String &name) { return name == PATH + 1 || name == names_file() + 1; });
 }

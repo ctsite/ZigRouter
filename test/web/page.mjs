@@ -43,13 +43,13 @@ async function router(...flags) {
   mocks.push(m); await new Promise((r, no) => { m.stdout.once('data', r); m.once('exit', () => no(new Error('the mock server ended'))); });
   return 'http://127.0.0.1:' + port + '/';
 }
-async function open(url, { w = 390, h = 844, lang = 'en-US', dark = false } = {}) {
+async function open(url, { w = 390, h = 844, lang = 'en-US', dark = false, still = false } = {}) {
   const { browserContextId } = await send('Target.createBrowserContext');
   const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true }), c = (m, p) => send(m, p, sessionId);
   await c('Page.enable'); await c('Runtime.enable'); await c('Emulation.setFocusEmulationEnabled', { enabled: true });
   await c('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: w < 600 });
-  await c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
+  await c('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }, { name: 'prefers-reduced-motion', value: still ? 'reduce' : '' }] });
   await c('Emulation.setUserAgentOverride', { userAgent: (await send('Browser.getVersion')).userAgent, acceptLanguage: lang });
   await c('Page.navigate', { url });
   const ev = async x => { const r = await c('Runtime.evaluate', { expression: x, awaitPromise: true, returnByValue: true }); if (r.exceptionDetails) throw new Error(x + ': ' + (r.exceptionDetails.exception?.description || r.exceptionDetails.text)); return r.result.value; };
@@ -130,6 +130,43 @@ async function old() {
   await p.until('!document.querySelector("#dlg").open && ' + STATE + ' === "Leaving"', 'the old network goes');
   await p.until(STATE + ' === "Searching"', 'then it searches'); await p.until('!/ran as a coordinator/.test(' + TEXT + ') && !!document.querySelector("#link")', 'and joins', 20);
 }
+// The Wi-Fi path is there only for whom a bridge has set it up.
+async function wifi() {
+  const ROWS = 'document.querySelector("[data-a=relay]")', LINE = ROWS + '.previousElementSibling.querySelector(".t2").textContent', SEE = ROWS + '.scrollIntoView({ block: "center", behavior: "instant" })', KEY = '!!document.querySelector(".key .lw")';
+  // The bridge is another site to the page, so its name comes across origins.
+  const bridge = new URL(await router('--bridge', '2F <b>&amp; stairs')).host;
+  const [none, ready, used, lost, bad] = await Promise.all([router(), router('--link', 'ready'), router('--link', 'used', '--at', bridge), router('--link', 'lost'), router('--link', 'ready', '--fail')]);
+  const onZigbee = async (url, what) => { const p = await open(url); await p.until(TABS + ' === 4', what); await p.tab('zigbee'); return p; };
+  const onMap = async (p, what) => { await p.tab('zigbee'); await p.press('[data-a=map]'); await p.until('/^\\d+ nodes, |^\\d+ 個節點|^\\d+ ノード/.test(document.querySelector("p.lead").textContent)', what + ': the map is drawn', 25); };
+  let p = await onZigbee(none, 'a router without a bridge'); check(!await p.ev('!!' + ROWS), 'no Wi-Fi path without one');
+  await onMap(p, 'without a bridge'); check(!await p.ev(KEY) && !/Wi-Fi/.test(await p.ev(TEXT)), 'nor on the map');
+  p = await onZigbee(lost, 'a silent bridge'); check(await p.ev(LINE) === 'Waiting for the bridge', 'it waits for the bridge: ' + await p.ev(LINE));
+  await onMap(p, 'a silent bridge'); await p.press('.card [data-a=node][data-v="0"]'); check(/Wi-Fi path\s+Coordinator\s+Not connected/.test(await p.ev(TEXT)), 'the map says that it isn\'t connected'); await p.shot('wifi-lost-map');
+  check(!/0x0000/.test(await p.ev(TEXT)), 'without a name it is just the coordinator');
+  p = await onZigbee(ready, 'a bridge'); check(await p.ev(LINE) === 'Connected to the bridge, not used yet', 'it says it is ready: ' + await p.ev(LINE)); await p.ev(SEE); await p.shot('wifi-ready');
+  await p.press('[data-a=relay]'); check(await p.ev(ROWS + '.getAttribute("aria-checked") === "false" && /^Off/.test(' + LINE + ')'), 'the switch turns it off at once');
+  await sleep(2500); check(await p.ev(ROWS + '.getAttribute("aria-checked")') === 'false', 'and it stays, with the way back'); await p.ev(SEE); await p.shot('wifi-off');
+  await onMap(p, 'switched off'); check(!await p.ev(KEY), 'and the map shows none');
+  // No violet in the canvas's first rows: the top of the arc, or its name, would be cut off.
+  const EDGE = '(() => { const c = document.querySelector("#map"), d = c.getContext("2d").getImageData(0, 0, c.width, 3).data; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 60 && d[i + 2] - d[i + 1] > 70 && d[i] - d[i + 1] > 25) return false; return true; })()';
+  // Without motion the arc is there as well, with its dots at rest.
+  const VIOLET = '(() => { const c = document.querySelector("#map"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] && Math.abs(d[i] - 122) < 12 && Math.abs(d[i + 1] - 63) < 12 && Math.abs(d[i + 2] - 208) < 12) n++; return n; })()';
+  p = await open(used, { still: true }); await p.until(TABS + ' === 4', 'a page without motion'); await onMap(p, 'without motion'); await sleep(300);
+  const arc = await p.ev(VIOLET); check(arc > 150, 'the arc is drawn without motion: ' + arc); await sleep(700); check(await p.ev(VIOLET) === arc, 'and stands still'); await p.shot('wifi-still-map');
+  p = await onZigbee(bad, 'one that saves nothing');
+  await p.press('[data-a=relay]'); await p.until(ROWS + '.getAttribute("aria-checked") === "true" && !!document.querySelector(".alert")', 'a failure turns the switch back and says so'); await p.ev(SEE); await sleep(300); await p.shot('wifi-failed');
+  await Promise.all([[390, false, 'zh-TW'], [390, true, 'ja'], [320, false, 'ja'], [320, true, 'en-US'], [1100, false, 'en-US'], [1100, true, 'zh-TW']].map(async ([w, dark, lang]) => {
+    const q = await open(used, { w, dark, lang }), name = 'wifi-' + w + (dark ? '-dark-' : '-') + lang.slice(0, 2), fits = async at => check(await q.ev('document.documentElement.scrollWidth') <= w, name + at + ' scrolls sideways');
+    await q.until(TABS + ' === 4', name + ': the page is there'); await q.tab('zigbee'); await q.ev(SEE); await sleep(350); await q.shot(name); await fits('');
+    await onMap(q, name); check(await q.ev(KEY), name + ': the key names the path'); await sleep(2500); await q.shot(name + '-map'); await fits(' map');
+    await q.press('.card [data-a=node][data-v="0"]'); await sleep(900); check(await q.ev(EDGE), name + ': the arc stays inside the picture'); await q.shot(name + '-picked');
+    check(/Wi-Fi (path|路徑|経路)\s+2F <b>&amp; stairs\s+(In use|使用中)/.test(await q.ev(TEXT)), name + ': this device has it beside its links');
+    await q.ev('document.querySelector(".key").scrollIntoView({ block: "start", behavior: "instant" })'); await q.shot(name + '-links'); await fits(' links');
+    check(await q.ev('[...document.querySelectorAll(".facts")].every(f => f.scrollWidth <= f.clientWidth)'), name + ': what the rows say isn\'t cut off');
+    await q.ev('document.querySelector("[data-a=node][aria-current]").scrollIntoView({ block: "center", behavior: "instant" })'); await q.shot(name + '-nodes');
+    check(/2F <b>&amp; stairs\s+(Coordinator · |協調器、|コーディネーター、)NamiBridge32/.test(await q.ev(TEXT)) && !/0x0000/.test(await q.ev(TEXT)), name + ': the coordinator has its own name, and not the address they all have');
+  }));
+}
 async function looks() {
   const url = await router('--update', '--auto', '0.1');
   for (const [w, dark, lang] of [[390, false, 'zh-TW'], [390, true, 'zh-TW'], [320, false, 'ja'], [320, true, 'en-US'], [1100, false, 'en-US'], [1100, true, 'zh-TW']]) {
@@ -148,7 +185,7 @@ async function looks() {
 }
 
 try {
-  await Promise.all([found(), own(), withdrawn(), failing(), old(), looks()]);
+  await Promise.all([found(), own(), withdrawn(), failing(), old(), wifi(), looks()]);
   check(!errors.length, 'errors: ' + errors.join('\n'));
 } finally {
   mocks.forEach(m => m.kill()); ws.close(); chrome.kill(); await sleep(300); rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

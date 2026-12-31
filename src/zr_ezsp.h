@@ -16,6 +16,7 @@ enum class EzspLink : uint8_t { Off, Resetting, Up, Failed };
 // One EZSP frame: parameters only, read front to back. Reading past the
 // end gives zeros and sets bad.
 struct EzspFrame {
+  uint32_t at = 0;  // millis() when it came, for a callback: that may have waited
   uint16_t id = 0;
   uint8_t len = 0;
   uint8_t pos = 0;

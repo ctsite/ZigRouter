@@ -14,6 +14,7 @@
 #include "zr_log.h"
 #include "zr_map.h"
 #include "zr_names.h"
+#include "zr_relay.h"
 #include "zr_settings.h"
 #include "zr_signature.h"
 #include "zr_version.h"
@@ -320,7 +321,9 @@ static void read_body() {
 }
 
 // What a check nobody asked for must not hold up.
-static bool in_use() { return web_restarting() || zigbee_busy() || names_busy() || map_running() || !efr32_uart_free(); }
+static bool in_use() {
+  return web_restarting() || zigbee_busy() || names_busy() || map_running() || relay_in_use() || !efr32_uart_free();
+}
 
 void ota_loop() {
   uint32_t now = millis();
@@ -405,6 +408,7 @@ const char *ota_install(const char *version) {
   close_link();
   names_stop();
   map_drop();
+  relay_let_go();
   offer.notes = String();
   by_hand = true;
   error = "";

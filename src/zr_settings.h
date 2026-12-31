@@ -30,6 +30,16 @@ void settings_set_signed_only(bool on);
 bool settings_beta();
 void settings_set_beta(bool on);
 
+// What a bridge handed over for the Wi-Fi link (zr_relay), and the network it
+// did so in.
+struct RelayKey {
+  uint8_t key[16], network[8];
+};
+bool settings_relay_key(RelayKey &out);           // false when there is none
+bool settings_set_relay_key(const RelayKey *k);  // saves; none forgets it
+bool settings_relay_on();
+void settings_set_relay_on(bool on);
+
 // Removes every file but this firmware's own, folders included: Tasmota's file
 // system lies where ours does, so its files are still there after the switch.
 // Returns how many went.
