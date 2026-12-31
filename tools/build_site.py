@@ -161,6 +161,29 @@ def house(alt, coord):
     return "".join(svg)
 
 
+def way_round(alt, bridge):
+    """Two rooms and a closed metal door, in the colours of the house: Zigbee
+    stops there, Wi-Fi goes over it. The arc is drawn twice, as it has to be
+    seen on the night and in the lit room."""
+    arc = "M104 224C104 6 384 6 384 214"
+    coord = "M0-3.4A3.4 3.4 0 1 0 0 3.4 3.4 3.4 0 0 0 0-3.4zM0-3.4V-9M-2.9 1.7-7.8 4.5M2.9 1.7 7.8 4.5"
+    box = "M-9 3.5H9v7H-9zM-5 7h.01M-1.5 7h.01M0 3.5V-3M-3.5-6a5 5 0 0 1 7 0M-6.6-9.2a9.4 9.4 0 0 1 13.2 0"
+    return "".join((
+        '<svg class="way" viewBox="0 0 560 330" role="img" aria-label="%s">' % esc(alt),
+        '<defs><clipPath id="lit"><rect x="298" y="104" width="232" height="190"/></clipPath></defs>',
+        '<rect class="room" x="30" y="104" width="232" height="190"/><rect class="room on" x="298" y="104" width="232" height="190"/>',
+        '<path class="walls" d="M30 294V104H530V294M262 104v62M298 104v62"/><path class="ground" d="M10 294H550"/>',
+        '<rect class="gate" x="266" y="166" width="28" height="128" rx="2"/><path class="slats" d="M271 184h18M271 202h18M271 220h18M271 238h18M271 256h18M271 274h18"/>',
+        '<path class="zigbee" d="M130 236 238 212"/><path class="stop" d="M243 201l16 16M259 201l-16 16"/>',
+        '<path class="arc" d="%s"/><path class="arc in-lit" clip-path="url(#lit)" d="%s"/>' % (arc, arc),
+        '<path class="hop" d="M407 228 452 186"/>',
+        '<text class="air" x="244" y="44">Wi-Fi</text><text x="186" y="196">Zigbee</text><text class="dark" x="466" y="232">Zigbee</text>',
+        '<g class="coord" transform="translate(104 242)"><circle r="20"/><path transform="scale(1.2)" d="%s"/><text y="42">%s</text></g>' % (coord, esc(bridge)),
+        '<g class="unit" transform="translate(384 240)"><rect x="-22" y="-22" width="44" height="44" rx="11"/><path transform="scale(1.15)" d="%s"/></g>' % box,
+        '<text class="dark" x="384" y="284">ZigRouter</text>',
+        '<g class="bulb" transform="translate(470 168)"><circle r="21"/><path transform="scale(1.5)" d="%s"/></g></svg>' % ICONS["bulb"]))
+
+
 # ---------- the pages ----------
 def words(langs, texts):
     """The texts with the words of the router's page filled in."""
@@ -284,6 +307,7 @@ def page(lang, langs, t, files, version):
     T = lambda k, **v: esc(t[k].format(**v) if v else t[k])
     items = lambda tag, cls, keys, more=lambda k: "": "<%s class=\"%s\">%s</%s>" % (
         tag, cls, "".join("<li><h3>%s</h3>%s<p>%s</p></li>" % (T(k), more(k), T(k + "p")) for k in keys), tag)
+    whole = lambda s: s.replace("Wi-Fi", '<span class="nb">Wi-Fi</span>')  # no line ends at its hyphen
     n = len(DEVICES)
     radios = "".join('<input type="radio" name="at" id="at-%s" value="%s"%s>' % (s, s, " checked" if s == "landing" else "") for s in STATES)
     labels = "".join('<label for="at-%s">%s</label>' % (s, T("at." + s)) for s in STATES)
@@ -309,17 +333,21 @@ def page(lang, langs, t, files, version):
 <p class="more"><button type="button" id="again">%(try_again)s</button><a href="%(up)sdemo/?l=%(code)s" target="_blank" rel="noopener">%(try_open)s</a></p></div>
 <div class="phone"><iframe id="demo" src="%(up)sdemo/?l=%(code)s" title="%(try_frame)s" loading="lazy"></iframe></div>
 </div></section>
-<section><div class="in"><h2>%(feat_h)s</h2>%(feats)s</div></section>
-<section id="install" class="tint"><div class="in"><h2>%(ins_h)s</h2><p class="lead">%(ins_p)s</p>%(steps)s
+<section id="path"><div class="in"><div class="beside"><div><h2>%(path_h)s</h2><p class="lead">%(path_p)s</p></div>
+%(way)s</div>%(paths)s<p class="needs">%(path_need)s</p></div></section>
+<section id="more" class="tint"><div class="in"><h2>%(feat_h)s</h2>%(feats)s</div></section>
+<section id="install"><div class="in"><h2>%(ins_h)s</h2><p class="lead">%(ins_p)s</p>%(steps)s
 <p class="go"><a class="b" href="%(up)sinstall/">%(ins_go)s</a><a class="b plain" href="%(repo)s/releases">%(ins_files)s</a></p></div></section>
-<section id="updates"><div class="in"><h2>%(up_h)s</h2><p class="lead">%(up_p)s</p>%(ups)s</div></section>
-<section id="family" class="tint"><div class="in"><h2>%(fam_h)s</h2><p class="lead">%(fam_p)s</p>
+<section id="updates" class="tint"><div class="in"><h2>%(up_h)s</h2><p class="lead">%(up_p)s</p>%(ups)s</div></section>
+<section id="family"><div class="in"><h2>%(fam_h)s</h2><p class="lead">%(fam_p)s</p>
 <ul class="feats pairs family">%(family)s</ul></div></section>""" % {
         "code": lang["code"], "up": up, "repo": REPO,
         "h1": T("h1").replace("\n", "<br>"), "lead": T("lead"), "go_ins": T("go.install"), "go_try": T("go.try"),
         "house_q": T("house.q"), "radios": radios, "labels": labels, "house": house(t["house.alt"], t["house.coord"]), "says": says, "house_note": T("house.note"),
         "fit_h": T("fit.h"), "fit_p": T("fit.p"), "fit": fit, "fit_net": T("fit.net"),
         "try_h": T("try.h"), "try_p": T("try.p"), "tries": items("ul", "tries", ["try.%d" % i for i in range(1, 5)]), "try_again": T("try.again"), "try_open": T("try.open"), "try_frame": T("try.frame"),
+        "path_h": whole(T("path.h")), "path_p": whole(T("path.p")), "way": way_round(t["path.alt"], t["path.bridge"]),
+        "paths": whole(items("ul", "feats", ["path.%d" % i for i in range(1, 4)])), "path_need": whole(T("path.need")).replace("{nami}", nami),
         "feat_h": T("feat.h"), "feats": items("ul", "feats", ["feat.%d" % i for i in range(1, 7)]),
         "ins_h": T("ins.h"), "ins_p": T("ins.p"), "steps": items("ol", "steps", ["ins.%d" % i for i in range(1, 4)]), "ins_go": T("ins.go"),
         "ins_files": T("ins.files") + (" (%s)" % version if version else ""),
@@ -346,8 +374,8 @@ def build(out, at=None, installer=True, quick=False):
     if langs[0]["code"] != default or langs[0]["site"]["dir"]:
         fail("i18n/languages.json: the default language comes first, at the top of the site")
     texts = words(langs, texts)
-    asked = set(re.findall(r'"((?:nav|go|house|at|say|fit|try|feat|ins|up|fam|foot|ga|pv|give|demo)\.(?!js\b)\w+|title|desc|h1|lead|skip)"', Path(__file__).read_text(encoding="utf-8")))
-    asked |= {"%s.%d%s" % (a, i, b) for a, n, bs in (("fit", 4, ("", "v", "p")), ("try", 4, ("", "p")), ("feat", 6, ("", "p")), ("ins", 3, ("", "p")), ("up", 4, ("", "p")), ("fam", 2, ("", "p", "n", "g"))) for i in range(1, n + 1) for b in bs}
+    asked = set(re.findall(r'"((?:nav|go|house|at|say|fit|try|path|feat|ins|up|fam|foot|ga|pv|give|demo)\.(?!js\b)\w+|title|desc|h1|lead|skip)"', Path(__file__).read_text(encoding="utf-8")))
+    asked |= {"%s.%d%s" % (a, i, b) for a, n, bs in (("fit", 4, ("", "v", "p")), ("try", 4, ("", "p")), ("path", 3, ("", "p")), ("feat", 6, ("", "p")), ("ins", 3, ("", "p")), ("up", 4, ("", "p")), ("fam", 2, ("", "p", "n", "g"))) for i in range(1, n + 1) for b in bs}
     asked |= {a + "." + s for s in STATES for a in ("at", "say")}
     if asked != set(texts[default]):
         fail("texts asked for and those there are differ: %s" % sorted(asked ^ set(texts[default])))

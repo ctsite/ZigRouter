@@ -124,6 +124,28 @@ p { max-width: 42em; text-wrap: pretty; }
 .phone iframe { display: block; width: 100%; height: 100%; border: 0; border-radius: 42px; background: #F2F2F7; }
 @media (prefers-color-scheme: dark) { .phone iframe { background: #000; } }
 
+/* The way over Wi-Fi: a second, smaller night with the colours of the house. */
+.beside { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 36px 64px; align-items: center; }
+.way { display: block; width: 100%; height: auto; border-radius: 22px; background: var(--night); }
+.way .room.on { fill: var(--lamp); }
+.way .gate { fill: #A9BBB5; }
+.way .slats { stroke: #4B615A; stroke-width: 2; stroke-linecap: round; }
+.way .zigbee, .way .hop, .way .arc, .way .stop { fill: none; stroke-linecap: round; }
+.way .zigbee { stroke: #2F8F77; stroke-width: 5; }
+.way .stop { stroke: #FF9B73; stroke-width: 5; }
+.way .arc { stroke: #fff; stroke-width: 4; stroke-dasharray: 1 10; }
+.way .in-lit { stroke: var(--night); }
+.way .hop { stroke: #00806A; stroke-width: 6; }
+.way text { fill: #E3F2ED; font-size: 16px; font-weight: 650; text-anchor: middle; }
+.way .air { fill: #fff; font-size: 19px; }
+.way .dark { fill: var(--night); }
+.way .unit rect, .way .bulb circle { fill: #fff; stroke: var(--night); stroke-width: 3; }
+.way .unit path, .way .bulb path { fill: none; stroke: var(--night); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nb { white-space: nowrap; }
+.zh-Hant #path h2 { word-break: keep-all; }
+.needs { color: var(--sub); }
+#path .needs { margin-top: 34px; padding-top: 22px; border-top: 1px solid var(--rule); max-width: none; }
+
 .feats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 34px 56px; margin-top: 38px; }
 .feats p, .steps p { margin-top: 5px; }
 .pairs { grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); }
@@ -182,6 +204,8 @@ footer .again { color: #E3F2ED; }
   .hero .in { grid-template-columns: minmax(0, 1fr); gap: 44px; padding-bottom: 56px; }
   .place { max-width: 640px; }
   .two { grid-template-columns: minmax(0, 1fr); gap: 44px; }
+  .beside { grid-template-columns: minmax(0, 1fr); }
+  .way { max-width: 640px; }
   .give { grid-template-columns: minmax(0, 1fr); }
   .gh-text { display: none; }
   .top .gh { min-width: 44px; justify-content: flex-end; }
@@ -199,6 +223,8 @@ footer .again { color: #E3F2ED; }
   .top nav:not(.langs) a:nth-child(-n+2) { display: none; }
   .go .b { flex: 1 1 100%; justify-content: center; }
   .coord text { font-size: 23px; }
+  .way text { font-size: 20px; }
+  .way .air { font-size: 23px; }
   .picks { gap: 6px; }
   .picks label { padding: 6px 13px; }
   .phone { height: 700px; padding: 8px; border-radius: 40px; }

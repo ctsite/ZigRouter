@@ -109,6 +109,16 @@ async function stars() {
     await q.shot('header-' + w); for (const s of ['#fit', '#support']) { await q.ev('document.querySelector("' + s + '").scrollIntoView({ block: "center", behavior: "instant" }), 0'); await sleep(200); await q.shot(s.slice(1) + '-' + w); }
   }
 }
+// The way over Wi-Fi: its drawing and what it takes, in every language and width.
+async function wayRound() {
+  for (const [dir, w, dark] of [['', 1280, false], ['zh-TW/', 1280, true], ['ja/', 820, false], ['zh-TW/', 390, false], ['', 390, true], ['ja/', 320, false]]) {
+    const p = await open(dir, { w, dark, h: w < 600 ? 1500 : 900 }); await p.until('document.readyState === "complete"', dir + ' loads');
+    const at = await p.ev('(() => { const s = document.querySelector("#path"), d = s.querySelector("svg").getBoundingClientRect(); return { wide: d.width, right: d.right, all: s.scrollWidth, text: s.innerText, to: s.querySelector(".needs a")?.href || "", label: s.querySelector("svg").getAttribute("aria-label") }; })()');
+    check(at.wide >= Math.min(w - 40, 480) && at.right <= w && at.all <= w, dir + ' at ' + w + ': the drawing fits: ' + JSON.stringify([at.wide, at.right, at.all]));
+    check(/0\.8\.0/.test(at.text) && at.to.startsWith('https://namibridge32.ctsite.cc/') && at.label.length > 30 && !/[{}]/.test(at.text), dir + ' says what it takes');
+    await p.ev('document.querySelector("#path").scrollIntoView({ block: "start", behavior: "instant" }), 0'); await sleep(250); await p.shot('path-' + (dir.slice(0, 2) || 'en') + '-' + w + (dark ? '-dark' : ''));
+  }
+}
 async function family() {
   const NAMI = 'https://namibridge32.ctsite.cc/', KAZE = 'https://kazebridge32.ctsite.cc/';
   for (const [path, dir, nami] of [['', '', ''], ['zh-TW/', 'zh-TW/', 'zh-TW/'], ['ja/', 'ja/', '']]) for (const [w, dark] of [[320, true], [390, false], [800, true], [1280, false]]) {
@@ -192,6 +202,7 @@ try {
   await closeAll();
   await Promise.all([stars(), analytics()]);
   await closeAll();
+  await wayRound();
   await family();
   check(!errors.length, 'errors: ' + errors.join('\n'));
   check(!outside.length, 'requests elsewhere: ' + outside.join(' '));
