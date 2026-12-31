@@ -1,0 +1,17 @@
+{
+  "en": [
+    "The Wi-Fi path: when the bridge falls silent, ZigRouter tells it once more where it is",
+    "The Wi-Fi path: a command counts as delivered once the device has answered it",
+    "ZigRouter announces its address on the home network every minute, which may help where it was hard to reach at times"
+  ],
+  "zh-Hant": [
+    "Wi-Fi 路徑：橋接器沒了消息時，ZigRouter 會再告訴它一次自己的位址",
+    "Wi-Fi 路徑：裝置已經回答的指令，就算送達",
+    "ZigRouter 每分鐘在家裡的網路上通報一次位址，有時候連不到它的話，可能會有幫助"
+  ],
+  "ja": [
+    "Wi-Fi の経路：ブリッジから応答がなくなると、ZigRouter が自分のアドレスをもう一度知らせます",
+    "Wi-Fi の経路：デバイスが応答したコマンドは、届いたものとして扱います",
+    "ZigRouter が家のネットワークに 1 分ごとにアドレスを知らせます。つながりにくいことがある場合に、改善する可能性があります"
+  ]
+}
