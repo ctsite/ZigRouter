@@ -35,4 +35,4 @@ void relay_status(JsonObject o);
 // zr_udp.cpp. Reads one packet, 0 when there is none; listens while it is on.
 void udp_listen(bool on);
 uint16_t udp_read(uint8_t *d, uint16_t size, uint32_t &ip, uint16_t &port);
-void udp_write(uint32_t ip, uint16_t port, const uint8_t *d, uint16_t n);
+bool udp_write(uint32_t ip, uint16_t port, const uint8_t *d, uint16_t n);  // false when it didn't go out

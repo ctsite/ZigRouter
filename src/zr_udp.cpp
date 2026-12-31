@@ -23,8 +23,8 @@ uint16_t udp_read(uint8_t *d, uint16_t size, uint32_t &ip, uint16_t &port) {
   return udp.read(d, min(n, (int)size));
 }
 
-void udp_write(uint32_t ip, uint16_t port, const uint8_t *d, uint16_t n) {
-  if (!listening || !udp.beginPacket(IPAddress(ip), port)) return;
+bool udp_write(uint32_t ip, uint16_t port, const uint8_t *d, uint16_t n) {
+  if (!listening || !udp.beginPacket(IPAddress(ip), port)) return false;
   udp.write(d, n);
-  udp.endPacket();
+  return udp.endPacket();
 }

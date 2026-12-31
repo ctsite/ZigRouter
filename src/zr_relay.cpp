@@ -42,6 +42,10 @@ struct Session {
 };
 static Session session, offered;  // one that was offered counts from the bridge's next packet on
 
+// Every hello that came, copies too, and the answers that went out. Compared
+// with what the bridge counts, they tell on which way packets get lost.
+static uint32_t hellos = 0, welcomes = 0, hello_at = 0;  // hello_at: s since the start
+
 static const uint32_t LINK_LOST = 180000;  // ms
 static uint64_t clock_ms() { return micros64() / 1000; }  // millis() wraps after 49 days
 static uint32_t seconds() { return clock_ms() / 1000; }
@@ -90,10 +94,10 @@ class Packet {
     uint32_t silent = zigbee_unconfirmed();
     return bytes(zigbee_eui(), 8).u16(zigbee_node()).u8(zigbee_online()).u8((uint8_t)wifi_signal()).u16(min(silent, (uint32_t)0xFFFF));
   }
-  void send(uint32_t ip, uint16_t port, bool with_key = true) {
-    if (full) return;
+  bool send(uint32_t ip, uint16_t port, bool with_key = true) {
+    if (full) return false;
     if (with_key) sign(d, len, d + len);
-    udp_write(ip, port, d, len + (with_key ? MAC : 0));
+    return udp_write(ip, port, d, len + (with_key ? MAC : 0));
   }
   void send() { send(session.ip, session.port); }
 
@@ -309,8 +313,11 @@ static void on_packet(const uint8_t *d, uint16_t n, uint32_t ip, uint16_t port) 
   uint32_t counter = get32(d + 12);
   uint16_t len = n - HEAD - MAC;
   if (type == HELLO) {
+    if (len != 8 || !memcmp(b, NOBODY, 8)) return;
+    hellos++;
+    hello_at = seconds();
     // One of the running session comes late: another welcome would only confuse.
-    if (len != 8 || !memcmp(b, NOBODY, 8) || (session.on && !memcmp(session.bridge, b, 8))) return;
+    if (session.on && !memcmp(session.bridge, b, 8)) return;
     // Asked again, because the answer got lost: the same one.
     if (!offered.on || memcmp(offered.bridge, b, 8)) {
       offered = {};
@@ -318,7 +325,8 @@ static void on_packet(const uint8_t *d, uint16_t n, uint32_t ip, uint16_t port) 
       memcpy(offered.bridge, b, 8);
       for (uint8_t &x : offered.mine) x = ESP.random();
     }
-    return Packet(WELCOME, b, 0).bytes(offered.mine, 8).state().send(ip, port);
+    welcomes += Packet(WELCOME, b, 0).bytes(offered.mine, 8).state().send(ip, port);
+    return;
   }
   if (type > LIST || !counter) return;
   if (offered.on && !memcmp(offered.mine, to, 8)) {
@@ -329,7 +337,10 @@ static void on_packet(const uint8_t *d, uint16_t n, uint32_t ip, uint16_t port) 
       if (h) h->counter = 0, h->tries = 0, h->next = millis();
     zlog("relay", "linked with the bridge over Wi-Fi");
   }
-  if (!session.on || memcmp(session.mine, to, 8)) return Packet(UNKNOWN, to, 0).u32(counter).send(ip, port);
+  if (!session.on || memcmp(session.mine, to, 8)) {
+    Packet(UNKNOWN, to, 0).u32(counter).send(ip, port);
+    return;
+  }
   // One that was lost and comes again after a newer one is new all the same.
   bool newest = counter > session.in, fresh = newest || (session.in - counter < 32 && !(session.seen >> (session.in - counter) & 1));
   if (!newest && fresh) session.seen |= 1UL << (session.in - counter);
@@ -438,6 +449,11 @@ void relay_status(JsonObject o) {
     char ip[16];
     snprintf(ip, sizeof(ip), "%u.%u.%u.%u", session.ip & 255, session.ip >> 8 & 255, session.ip >> 16 & 255, session.ip >> 24);
     o["bridge"] = ip;  // for its name on the page
+  }
+  if (hellos) {
+    o["hellos"] = hellos;
+    o["welcomes"] = welcomes;
+    o["hello_ago"] = seconds() - hello_at;
   }
   if (!used) return;
   o["sent"] = delivered_count;

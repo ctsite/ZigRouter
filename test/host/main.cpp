@@ -704,7 +704,11 @@ uint16_t udp_read(uint8_t *d, uint16_t size, uint32_t &ip, uint16_t &port) {
   memcpy(d, p.d.data(), n);
   return n;
 }
-void udp_write(uint32_t ip, uint16_t port, const uint8_t *d, uint16_t n) { to_bridge.push_back({Bytes(d, d + n), ip, port}); }
+static bool wifi_full = false;  // no memory for a packet
+bool udp_write(uint32_t ip, uint16_t port, const uint8_t *d, uint16_t n) {
+  if (!wifi_full) to_bridge.push_back({Bytes(d, d + n), ip, port});
+  return !wifi_full;
+}
 
 static void add(Bytes &b, uint64_t v, int n) { while (n--) b.push_back(v & 0xFF), v >>= 8; }
 static void add(Bytes &b, const Bytes &v) { b.insert(b.end(), v.begin(), v.end()); }
@@ -756,6 +760,16 @@ static std::string about() {
   JsonDocument d;
   relay_status(d.to<JsonObject>());
   return !d["on"] ? "off" : !d["key"] ? "no_key" : d["linked"] ? "linked" : "idle";
+}
+// How many hellos came and how many were answered since the last time asked.
+static std::string greeted() {
+  static int hellos = 0, welcomes = 0;
+  JsonDocument d;
+  relay_status(d.to<JsonObject>());
+  int h = d["hellos"] | 0, w = d["welcomes"] | 0;
+  std::string s = std::to_string(h - hellos) + " came, " + std::to_string(w - welcomes) + " answered";
+  hellos = h, welcomes = w;
+  return s + (h && d["hello_ago"].as<int>() > 1 ? ", long ago" : "");
 }
 static std::string ping() {
   give(packet(0x02, units, ++count, {}));
@@ -871,16 +885,24 @@ static void test_relay() {
 
   // The session.
   expect("idle before the bridge calls", about(), "idle");
+  expect("nobody called yet", greeted(), "0 came, 0 answered");
   expect("the welcome has the state", hello().substr(0, 24), "5a5a5a5a5a5a5a5a7c3a01c0");
   expect("not linked by a hello alone", about(), "idle");
+  expect("a hello is counted", greeted(), "1 came, 1 answered");
   Bytes first = units;
   bridge_key[0]++;
   expect("a hello with another key", why(), no + "035a5a5a5a5a5a5a5a ");
   bridge_key[0]--;
+  expect("which isn't counted", greeted(), "0 came, 0 answered");
+  wifi_full = true;
+  hello();
+  wifi_full = false;
+  expect("an answer that didn't go out", greeted(), "1 came, 0 answered");
   hello();
   give(packet(0x01, Bytes(8), 0, mine));
   run(50);
   auto w = came(0x81);
+  expect("copies count, too", greeted(), "2 came, 2 answered");
   expect("the same hello, the same nonce", w.size() == 1 && Bytes(w[0].begin(), w[0].begin() + 8) == units ? "same" : "another", "same");
   expect("the first packet links", ping(), "pong, linked");
   Bytes bad = packet(0x02, units, ++count, {});
@@ -894,6 +916,7 @@ static void test_relay() {
   give(packet(0x01, Bytes(8), 0, mine));
   run(100);
   expect("its hello once more, late", in_order({std::to_string(to_bridge.size()), " answers, ", ping()}), "0 answers, pong, linked");
+  expect("it came, but gets no answer", greeted(), "1 came, 0 answered");
   give(packet(0x02, first == units ? Bytes(8, 7) : first, 9, {}));
   run(50);
   Bytes other(8, 7);

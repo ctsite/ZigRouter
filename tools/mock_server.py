@@ -207,7 +207,8 @@ class Device:
 
     def relay(self):
         on, link = self.relay_on, self.a.link
-        used = {"sent": 14, "failed": 1, "heard": 22, "used_ago": 20 if link == "used" else 5400} if link in ("used", "lost") else {}
+        used = {"hellos": 5, "welcomes": 5, "hello_ago": 5400,
+                "sent": 14, "failed": 1, "heard": 22, "used_ago": 20 if link == "used" else 5400} if link in ("used", "lost") else {}
         at = {"bridge": self.a.at} if link and on and self.a.at else {}
         return {"on": on, "key": bool(link), "linked": on and link in ("used", "ready"), **at, **used}
 
