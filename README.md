@@ -27,7 +27,7 @@ The Zigbee module needs NCP firmware that speaks EZSP 14 or newer, signed for th
 - **Ping.** Four requests to the next hop: how many were answered, how long they took, and the signal of the last answer.
 - **A map of the network**, drawn in three dimensions when you ask for it, with the signal of every link.
 - **Device names.** From a Tasmota coordinator, on request, so the map says "Living Room" and not `0x4F2A`.
-- **A Wi-Fi path to the bridge.** One more way between ZigRouter and a bridge of the same Zigbee network, for what can't get through over Zigbee: commands to the devices near ZigRouter, and what those devices report. The bridge has to support it: [the protocol](docs/wifi-link.md). It is new in 0.8.0, and has stepped in on a real network only a few times so far.
+- **A Wi-Fi path to the bridge.** One more way between ZigRouter and a bridge of the same Zigbee network, for what can't get through over Zigbee: commands to the devices near ZigRouter, and what those devices report. The bridge has to support it: [the protocol](docs/wifi-link.md). It is new in 0.8.0: on a real network, bridges have switched to it by themselves only a few times so far.
 - **One name for everything.** The hostname set on the page is the name on Wi-Fi, of the hotspot, in the browser and in Zigbee2MQTT.
 - **A serial bridge** to the Zigbee module over TCP, for tools of your own.
 - **The web page** is in English, 繁體中文 and 日本語, and is served from the bridge.
