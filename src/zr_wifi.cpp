@@ -3,6 +3,7 @@
 
 #include <DNSServer.h>
 #include <ESP8266WiFi.h>
+#include <ESP8266WiFiGratuitous.h>
 #include <ESP8266mDNS.h>
 
 #include "zr_log.h"
@@ -11,6 +12,7 @@
 static const uint32_t JOIN_TIMEOUT_MS = 45000;      // hotspot after this long without a connection
 static const uint32_t HOTSPOT_AFTER_JOIN_MS = 300000;  // hotspot off this long after joining
 static const uint32_t RETRY_MS = 60000;
+static const uint32_t ANNOUNCE_MS = 60000;
 
 static DNSServer dns;
 static bool hotspot = false;
@@ -18,6 +20,7 @@ static bool mdns_up = false;
 static uint32_t lost_since = 0;      // when the station link was last lost (or boot)
 static uint32_t joined_at = 0;
 static uint32_t last_begin = 0;
+static uint32_t announced_at = 0;
 static const char *last_error = "";
 static String id, hostname, ap_ssid;
 static WiFiEventHandler h_ip, h_disc;
@@ -144,6 +147,13 @@ void wifi_loop() {
     if (!mdns_up) {
       mdns_up = MDNS.begin(hostname);
       if (mdns_up) MDNS.addService("http", "tcp", 80);
+    }
+    // Says on Wi-Fi whose this address is, as ESP-IDF does by itself: others keep
+    // that for a few minutes only, and their question is a broadcast, which gets
+    // lost more easily.
+    if (now - announced_at >= ANNOUNCE_MS) {
+      announced_at = now;
+      experimental::ESP8266WiFiGratuitous::stationKeepAliveNow();
     }
     if (hotspot && joined_at && now - joined_at > HOTSPOT_AFTER_JOIN_MS && WiFi.softAPgetStationNum() == 0)
       stop_hotspot();
